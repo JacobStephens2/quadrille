@@ -51,8 +51,11 @@ class _SlotNotifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     await scheduling?.wait();
+    if (stillOwned != null && !stillOwned()) return;
     slot = (endsAt: endsAt, title: title, body: body);
   }
 

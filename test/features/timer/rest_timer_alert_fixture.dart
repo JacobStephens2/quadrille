@@ -64,8 +64,11 @@ class RecordingNotifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     await scheduling?.wait();
+    if (stillOwned != null && !stillOwned()) return;
     final record = (endsAt: endsAt, title: title, body: body);
     scheduled.add(record);
     slot = record;

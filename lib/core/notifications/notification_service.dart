@@ -15,11 +15,18 @@ abstract interface class NotificationService {
 
   /// Schedules a one-shot notification to fire at [endsAt] (immediately if the
   /// deadline already passed). Replaces any previously scheduled one.
+  ///
+  /// [stillOwned] is the same check as [cancel] and Web Push scheduling. It is
+  /// checked before this call takes the shared slot and again immediately
+  /// before the alert is armed. When it returns false, the slot is left alone
+  /// so a profile switch during this call cannot clear or replace the current
+  /// profile's alert.
   Future<void> scheduleRestComplete({
     required DateTime endsAt,
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   });
 
   /// Cancels any pending scheduled notification.

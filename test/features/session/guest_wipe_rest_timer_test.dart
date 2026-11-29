@@ -38,6 +38,7 @@ class _Notifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {}
 
   @override
@@ -62,7 +63,9 @@ class _HeldPermission implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     scheduled.add(body);
   }
 
@@ -85,12 +88,15 @@ class _HeldSchedule implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     final gate = block;
     if (gate != null) {
       if (!blocked.isCompleted) blocked.complete();
       await gate.future;
     }
+    if (stillOwned != null && !stillOwned()) return;
     scheduled.add(body);
   }
 
@@ -146,7 +152,9 @@ class _SlotNotifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     slot = (endsAt: endsAt, title: title, body: body);
   }
 

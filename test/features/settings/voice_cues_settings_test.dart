@@ -38,6 +38,7 @@ void main() {
         title: any(named: 'title'),
         body: any(named: 'body'),
         voiceCuesEnabled: any(named: 'voiceCuesEnabled'),
+        stillOwned: any(named: 'stillOwned'),
       ),
     ).thenAnswer((call) async {
       if (call.namedArguments[#voiceCuesEnabled] == false &&
@@ -103,6 +104,7 @@ void main() {
         title: 'Rest complete',
         body: 'Time for your next set.',
         voiceCuesEnabled: false,
+        stillOwned: any(named: 'stillOwned'),
       ),
     ).called(1);
   });

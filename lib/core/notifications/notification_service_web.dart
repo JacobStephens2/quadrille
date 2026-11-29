@@ -5,6 +5,7 @@ import 'package:web/web.dart' as web;
 
 import '../audio/rest_voice_player.dart';
 import 'notification_service.dart';
+import 'web_rest_alert_arming.dart';
 
 NotificationService createNotificationService() => _WebNotificationService();
 
@@ -16,9 +17,13 @@ NotificationService createNotificationService() => _WebNotificationService();
 /// Both paths share a tag so they never double-notify.
 class _WebNotificationService implements NotificationService {
   final _voice = RestVoicePlayer();
-  Timer? _timer;
+  final _arming = WebRestAlertArming();
   web.ServiceWorkerRegistration? _registration;
   static const String _tag = 'quadrille-rest';
+
+  void _disarm() {
+    _registration?.active?.postMessage({'type': 'cancelRest'}.jsify());
+  }
 
   Future<void> _ensureServiceWorker() async {
     if (_registration != null) return;
@@ -52,27 +57,29 @@ class _WebNotificationService implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
-  }) async {
-    await cancel();
-
-    // Ask the SW to schedule a triggered notification (survives a closed tab
-    // where supported); harmless no-op otherwise.
-    _registration?.active?.postMessage(
-      {
-        'type': 'scheduleRest',
-        'title': title,
-        'body': body,
-        'timestamp': endsAt.millisecondsSinceEpoch,
-      }.jsify(),
+    bool Function()? stillOwned,
+  }) {
+    return _arming.schedule(
+      endsAt: endsAt,
+      now: DateTime.now,
+      stillOwned: stillOwned,
+      stopVoice: _voice.stop,
+      disarm: _disarm,
+      // Ask the SW to schedule a triggered notification (survives a closed tab
+      // where supported); harmless no-op otherwise. The in-page fallback covers
+      // the common open or backgrounded tab.
+      armServiceWorker: () {
+        _registration?.active?.postMessage(
+          {
+            'type': 'scheduleRest',
+            'title': title,
+            'body': body,
+            'timestamp': endsAt.millisecondsSinceEpoch,
+          }.jsify(),
+        );
+      },
+      showNow: () => _show(title, body, voiceCuesEnabled),
     );
-
-    // In-page fallback for the common open/backgrounded case.
-    final delay = endsAt.difference(DateTime.now());
-    if (delay <= Duration.zero) {
-      _show(title, body, voiceCuesEnabled);
-      return;
-    }
-    _timer = Timer(delay, () => _show(title, body, voiceCuesEnabled));
   }
 
   void _show(String title, String body, bool voiceCuesEnabled) {
@@ -82,11 +89,11 @@ class _WebNotificationService implements NotificationService {
   }
 
   @override
-  Future<void> cancel({bool Function()? stillOwned}) async {
-    if (stillOwned != null && !stillOwned()) return;
-    _timer?.cancel();
-    _timer = null;
-    _registration?.active?.postMessage({'type': 'cancelRest'}.jsify());
-    await _voice.stop();
+  Future<void> cancel({bool Function()? stillOwned}) {
+    return _arming.cancel(
+      stillOwned: stillOwned,
+      stopVoice: _voice.stop,
+      disarm: _disarm,
+    );
   }
 }

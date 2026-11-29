@@ -65,8 +65,11 @@ class _Notifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     await scheduling?.wait();
+    if (stillOwned != null && !stillOwned()) return;
     voiceFlags.add(voiceCuesEnabled);
     scheduled.add((endsAt: endsAt, title: title, body: body));
   }
@@ -484,7 +487,7 @@ void main() {
   );
 
   test(
-    'a retired timer generation cancels the scheduled rest alert and skips the watch',
+    'a generation retired before the rest alert is armed does not arm it and cancels the slot',
     () async {
       auth.change(_verifiedAccount);
       final pending = notifications.scheduling = _PendingCall();
@@ -497,12 +500,7 @@ void main() {
       pending.completion.complete();
       await starting;
 
-      expect(notifications.scheduled, hasLength(1));
-      expect(notifications.scheduled.single, (
-        endsAt: DateTime(2026, 11, 4, 12, 1),
-        title: 'Rest complete',
-        body: 'Next: Bench',
-      ));
+      expect(notifications.scheduled, isEmpty);
       expect(notifications.cancellations, 1);
       expect(watch.snapshots, isEmpty);
       expect(push.scheduled, isEmpty);
@@ -537,13 +535,13 @@ void main() {
           DateTime(2026, 11, 4, 12, 1).millisecondsSinceEpoch,
         );
         expect(push.scheduled, hasLength(pushes));
-        expect(notifications.scheduled.last, (
-          endsAt: lengthening
-              ? DateTime(2026, 11, 4, 12, 1, 30)
-              : DateTime(2026, 11, 4, 12, 0, 45),
-          title: 'Rest complete',
-          body: 'Next: Bench',
-        ));
+        expect(notifications.scheduled, [
+          (
+            endsAt: DateTime(2026, 11, 4, 12, 1),
+            title: 'Rest complete',
+            body: 'Next: Bench',
+          ),
+        ]);
       },
     );
   }

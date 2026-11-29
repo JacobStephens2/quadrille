@@ -34,7 +34,9 @@ class _Notifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     this.body = body;
   }
 

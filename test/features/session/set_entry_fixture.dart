@@ -219,9 +219,12 @@ class EntryNotifications implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     if (!schedulingEntered.isCompleted) schedulingEntered.complete();
     await scheduling?.future;
+    if (stillOwned != null && !stillOwned()) return;
     bodies.add(body);
   }
 

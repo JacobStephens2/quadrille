@@ -44,17 +44,25 @@ class _MobileNotificationService implements NotificationService {
   Future<bool> ensurePermission() async {
     await _ensureInit();
     if (Platform.isAndroid) {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       final granted = await android?.requestNotificationsPermission() ?? false;
       // To-the-second delivery needs the exact-alarm permission on Android 13+.
       await android?.requestExactAlarmsPermission();
       return granted;
     }
     if (Platform.isIOS) {
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
-      return await ios?.requestPermissions(alert: true, badge: true, sound: true) ??
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      return await ios?.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          ) ??
           false;
     }
     return false;
@@ -66,12 +74,14 @@ class _MobileNotificationService implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {
+    if (stillOwned != null && !stillOwned()) return;
     final epoch = ++_epoch;
     await _ensureInit();
-    if (epoch != _epoch) return;
+    if (epoch != _epoch || (stillOwned != null && !stillOwned())) return;
     await _plugin.cancel(id: _notificationId);
-    if (epoch != _epoch) return;
+    if (epoch != _epoch || (stillOwned != null && !stillOwned())) return;
 
     final details = NotificationDetails(
       android: AndroidNotificationDetails(

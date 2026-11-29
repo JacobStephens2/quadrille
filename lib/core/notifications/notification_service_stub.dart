@@ -13,6 +13,7 @@ class _NoopNotificationService implements NotificationService {
     required String title,
     required String body,
     bool voiceCuesEnabled = false,
+    bool Function()? stillOwned,
   }) async {}
 
   @override

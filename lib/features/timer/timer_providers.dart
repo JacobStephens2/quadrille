@@ -200,6 +200,7 @@ class RestTimerController {
       title: 'Rest complete',
       body: _body(timer.label),
       voiceCuesEnabled: settings.voiceCuesEnabled,
+      stillOwned: () => _canPublish(store, generation),
     );
     return true;
   }
