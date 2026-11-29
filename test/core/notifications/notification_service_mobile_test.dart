@@ -232,4 +232,83 @@ void main() {
       expect(channel.calls.map((c) => c.method), ['initialize']);
     },
   );
+
+  for (final boundary in ['initialize', 'cancel']) {
+    test(
+      'scheduleRestComplete with stillOwned false does not initialize, arm, or supersede in-flight work at $boundary',
+      () async {
+        final service = mobile.createNotificationService();
+        final gate = channel.pauseNext(boundary);
+        final active = service.scheduleRestComplete(
+          endsAt: DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Active',
+        );
+        await gate.entered.future;
+        final callsBefore = channel.calls.length;
+
+        await service.scheduleRestComplete(
+          endsAt: DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Rejected',
+          stillOwned: () => false,
+        );
+        expect(channel.calls, hasLength(callsBefore));
+
+        gate.completion.complete();
+        await active;
+
+        expect(channel.calls.map((c) => c.method), [
+          'initialize',
+          'cancel',
+          'zonedSchedule',
+        ]);
+      },
+    );
+  }
+
+  for (final boundary in ['initialize', 'cancel']) {
+    final armed = boundary == 'initialize' ? <String>[] : ['cancel'];
+    test(
+      'scheduleRestComplete does not arm when stillOwned becomes false during $boundary',
+      () async {
+        final service = mobile.createNotificationService();
+        final gate = channel.pauseNext(boundary);
+        var owned = true;
+        final scheduling = service.scheduleRestComplete(
+          endsAt: DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Stale',
+          stillOwned: () => owned,
+        );
+        await gate.entered.future;
+        owned = false;
+        gate.completion.complete();
+        await scheduling;
+
+        expect(channel.calls.map((c) => c.method), ['initialize', ...armed]);
+      },
+    );
+  }
+
+  test(
+    'immediate scheduleRestComplete does not show when stillOwned becomes false before arming',
+    () async {
+      final service = mobile.createNotificationService();
+      final gate = channel.pauseNext('cancel');
+      var owned = true;
+      final scheduling = service.scheduleRestComplete(
+        endsAt: DateTime(2000),
+        title: 'Rest complete',
+        body: 'Next: Stale',
+        stillOwned: () => owned,
+      );
+      await gate.entered.future;
+      owned = false;
+      gate.completion.complete();
+      await scheduling;
+
+      expect(channel.calls.map((c) => c.method), ['initialize', 'cancel']);
+    },
+  );
 }
