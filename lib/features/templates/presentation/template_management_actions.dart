@@ -45,41 +45,37 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   late final _controller = TextEditingController(text: widget.opening.name);
+  late final _completion = widget.presentation
+      .createCompletion<TemplateManagementState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
   bool _required = false;
-  bool _silent = false;
 
   @override
   void dispose() {
+    _completion.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (!widget.opening.canSubmit) return;
-    if (_controller.text.trim().isEmpty) {
+    final name = _controller.text;
+    if (name.trim().isEmpty) {
       setState(() => _required = true);
       return;
     }
-    setState(() {
-      _required = false;
-      _silent = false;
+    setState(() => _required = false);
+    await _completion.run(() => widget.opening.submit(name: name), (result) {
+      if (result == TemplateManagementState.succeeded &&
+          widget.opening.isCurrent) {
+        Navigator.of(context).pop(true);
+      }
     });
-    final result = await widget.opening.submit(name: _controller.text);
-    if (!mounted) return;
-    if (!widget.presentation.isCurrent) {
-      // Keep covered forms in place; don't publish late feedback on uncovering.
-      setState(() => _silent = true);
-      return;
-    }
-    if (widget.opening.isCurrent &&
-        result == TemplateManagementState.succeeded) {
-      Navigator.of(context).pop(true);
-    }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.opening,
+    listenable: _changes,
     builder: (context, _) {
       final opening = widget.opening;
       final creating = opening.action == TemplateManagementAction.create;
@@ -103,7 +99,8 @@ class _NameDialogState extends State<_NameDialog> {
               onSubmitted: (_) => _save(),
             ),
             if (pending) const LinearProgressIndicator(),
-            if (!_silent && opening.errorMessage != null)
+            if (_completion.state == PresentationCompletionState.eligible &&
+                opening.errorMessage != null)
               Text(opening.errorMessage!),
             if (obsolete)
               const Text(

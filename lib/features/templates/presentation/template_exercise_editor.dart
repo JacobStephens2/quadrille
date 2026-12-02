@@ -5,23 +5,26 @@ import '../../../core/database/database.dart';
 import 'package:countdown_ring/countdown_ring.dart';
 import '../../../core/domain/enums.dart';
 import '../../../core/domain/rep_target.dart';
+import '../../../shared/presentation/presentation_opening.dart';
 import '../domain/template_exercise_draft.dart';
 import '../template_exercise_editing.dart';
 
 /// Modal sheet to add or edit a template row. Pass [existing] to edit.
 Future<void> showTemplateExerciseEditor(
-  BuildContext context, {
+  BuildContext screenContext, {
   required TemplateExerciseEditorOpening opening,
   TemplateExercise? existing,
   String? suggestedOrderLabel,
 }) async {
   try {
+    final presentation = PresentationOpening.capture(screenContext);
     await showModalBottomSheet<void>(
-      context: context,
+      context: screenContext,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _TemplateExerciseEditor(
+      builder: (context) => _TemplateExerciseEditor(
         opening: opening,
+        presentation: presentation.bindModal(context),
         existing: existing,
         suggestedOrderLabel: suggestedOrderLabel,
       ),
@@ -36,11 +39,13 @@ enum _TargetMode { reps, time }
 class _TemplateExerciseEditor extends StatefulWidget {
   const _TemplateExerciseEditor({
     required this.opening,
+    required this.presentation,
     this.existing,
     this.suggestedOrderLabel,
   });
 
   final TemplateExerciseEditorOpening opening;
+  final PresentationOpening presentation;
   final TemplateExercise? existing;
   final String? suggestedOrderLabel;
 
@@ -51,6 +56,9 @@ class _TemplateExerciseEditor extends StatefulWidget {
 
 class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
   final _formKey = GlobalKey<FormState>();
+  late final _completion = widget.presentation
+      .createCompletion<TemplateExerciseEditingState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
   late final TextEditingController _order;
   late final TextEditingController _name;
   late final FocusNode _nameFocus;
@@ -102,6 +110,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
 
   @override
   void dispose() {
+    _completion.dispose();
     widget.opening.release();
     for (final c in [_order, _name, _sets, _min, _max, _rest, _notes]) {
       c.dispose();
@@ -151,13 +160,12 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
       isUnilateral: _isUnilateral,
       loadKind: _loadKind,
     );
-    final result = await widget.opening.save(draft);
-    if (result == TemplateExerciseEditingState.succeeded &&
-        mounted &&
-        widget.opening.isCurrent &&
-        ModalRoute.of(context)?.isCurrent == true) {
-      Navigator.of(context).pop();
-    }
+    await _completion.run(() => widget.opening.save(draft), (result) {
+      if (result == TemplateExerciseEditingState.succeeded &&
+          widget.opening.isCurrent) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   /// The Exercise field: a typeahead over the catalog that still accepts
@@ -227,7 +235,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.opening,
+    listenable: _changes,
     builder: (context, _) => _buildForm(context),
   );
 
@@ -254,7 +262,8 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
                 const Text(
                   'This editor is no longer current. Close and reopen it.',
                 ),
-              if (widget.opening.state == TemplateExerciseEditingState.failed)
+              if (_completion.state == PresentationCompletionState.eligible &&
+                  widget.opening.state == TemplateExerciseEditingState.failed)
                 const Text('Could not save this row. Please try again.'),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

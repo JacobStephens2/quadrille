@@ -221,6 +221,29 @@ void main() {
     );
   }
 
+  testWidgets('a superseded attempt settling hidden stays silent', (
+    tester,
+  ) async {
+    final shell = await _DeletionShell.mount(tester);
+    await shell.confirm(tester);
+    final gate = DeletionWrite();
+    shell.fixture.aRepository.waiting = gate;
+    await shell.delete(tester, gate);
+    await shell.navigate(tester, 'root cover');
+    shell.fixture.switchToB();
+    await drain(tester);
+    gate.completion.complete();
+    await drain(tester);
+    shell.cover!.navigator!.pop();
+    await drain(tester);
+    expect(find.text('Delete workout?'), findsOneWidget);
+    expect(
+      find.text('Your local profile changed. Close and reopen History.'),
+      findsNothing,
+    );
+    await shell.expectDestination(tester, deleted: true);
+  });
+
   testWidgets(
     'retained row callback cannot attach its old snapshot to a new profile',
     (tester) async {

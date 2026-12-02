@@ -84,10 +84,13 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
   late final _controller = TextEditingController(
     text: widget.opening.initialNotes,
   );
-  bool _silent = false;
+  late final _completion = widget.presentation
+      .createCompletion<SessionNotesEditingState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
 
   @override
   void dispose() {
+    _completion.dispose();
     widget.opening.release();
     _controller.dispose();
     super.dispose();
@@ -95,29 +98,24 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
 
   Future<void> _save() async {
     if (!widget.opening.canSubmit) return;
-    setState(() => _silent = false);
-    final result = await widget.opening.save(_controller.text);
-    if (!mounted) return;
-    if (!widget.presentation.isCurrent) {
-      // A hidden completion stays silent even after a later uncovering.
-      setState(() => _silent = true);
-      return;
-    }
-    if (widget.opening.isCurrent &&
-        result == SessionNotesEditingState.succeeded) {
-      Navigator.of(context).pop();
-    }
+    final notes = _controller.text;
+    await _completion.run(() => widget.opening.save(notes), (result) {
+      if (result == SessionNotesEditingState.succeeded &&
+          widget.opening.isCurrent) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.opening,
+    listenable: _changes,
     builder: (context, _) {
       final opening = widget.opening;
       final pending = opening.state == SessionNotesEditingState.pending;
       final error = !opening.isCurrent
           ? 'Your local profile changed. Close and reopen session notes.'
-          : !_silent
+          : _completion.state == PresentationCompletionState.eligible
           ? opening.errorMessage
           : null;
       return PopScope(

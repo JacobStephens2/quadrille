@@ -202,9 +202,21 @@ void main() {
                 find.text(editing ? 'Edit exercise row' : 'Add exercise row'),
                 findsOneWidget,
               );
-              navigator.currentState!.pop();
-              await tester.pumpAndSettle();
-              await drain(tester);
+              expect(
+                find.text('Could not save this row. Please try again.'),
+                findsNothing,
+              );
+              if (fails) {
+                fixture.aRepository.waiting = null;
+                fixture.aRepository.fail = false;
+                await saveTemplateEditor(tester, editing: editing);
+                await drain(tester);
+                expect(
+                  find.text(editing ? 'Edit exercise row' : 'Add exercise row'),
+                  findsNothing,
+                );
+                expect(find.text('Changed'), findsOneWidget);
+              }
             }
             expect(tester.takeException(), isNull);
           },

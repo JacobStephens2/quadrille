@@ -51,7 +51,9 @@ destination. It is distinct from Template exercise editing.
 
 The invoking screen and optional owned modal for one interaction. Their captured
 route identities and current visibility govern completion effects independently
-of the interaction's Local profile generation.
+of the interaction's Local profile generation. Eligibility is evaluated when
+each attempt completes. A suppressed attempt stays silent, and a retry has its
+own eligibility decision.
 
 ## Template exercise editing
 

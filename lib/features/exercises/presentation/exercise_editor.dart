@@ -44,7 +44,9 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
   late ExerciseCategory _category;
   late LoadKind _loadKind;
   late bool _isUnilateral;
-  bool _silent = false;
+  late final _completion = widget.presentation
+      .createCompletion<ExerciseCatalogEditingState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
 
   bool get _isEditing => widget.opening.initialExercise != null;
 
@@ -64,6 +66,7 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
 
   @override
   void dispose() {
+    _completion.dispose();
     widget.opening.release();
     _name.dispose();
     _rest.dispose();
@@ -75,34 +78,27 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
     if (!widget.opening.canSubmit) return;
     if (!_formKey.currentState!.validate()) return;
     final rest = parseDuration(_rest.text) ?? const Duration(seconds: 120);
-    setState(() => _silent = false);
-    final result = await widget.opening.save(
-      ExerciseCatalogDraft(
-        name: _name.text,
-        category: _category,
-        defaultRestSeconds: rest.inSeconds,
-        loadKind: _loadKind,
-        isUnilateral: _isUnilateral,
-        notes: _notes.text,
-      ),
+    final draft = ExerciseCatalogDraft(
+      name: _name.text,
+      category: _category,
+      defaultRestSeconds: rest.inSeconds,
+      loadKind: _loadKind,
+      isUnilateral: _isUnilateral,
+      notes: _notes.text,
     );
-    if (!mounted) return;
-    if (!widget.presentation.isCurrent) {
-      // A completion observed while covered stays silent after uncovering.
-      setState(() => _silent = true);
-      return;
-    }
-    if (widget.opening.isCurrent &&
-        result == ExerciseCatalogEditingState.succeeded) {
-      Navigator.of(context).pop();
-    }
+    await _completion.run(() => widget.opening.save(draft), (result) {
+      if (result == ExerciseCatalogEditingState.succeeded &&
+          widget.opening.isCurrent) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return ListenableBuilder(
-      listenable: widget.opening,
+      listenable: _changes,
       builder: (context, _) {
         final opening = widget.opening;
         final enabled = opening.canSubmit;
@@ -197,7 +193,9 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
                     const Text(
                       'This editor is no longer current. Close and reopen it.',
                     ),
-                  if (!_silent && opening.errorMessage != null)
+                  if (_completion.state ==
+                          PresentationCompletionState.eligible &&
+                      opening.errorMessage != null)
                     Text(opening.errorMessage!),
                   FilledButton(
                     onPressed: enabled ? _save : null,
