@@ -269,7 +269,7 @@ class _DeleteRowDialogState extends State<_DeleteRowDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text('Remove "${widget.name}" from this template?'),
-          if (_completion.state == PresentationCompletionState.eligible &&
+          if (_completion.canShowResult &&
               widget.opening.state == TemplateExerciseEditingState.failed)
             const Text('Could not delete this row. Please try again.'),
           if (widget.opening.state == TemplateExerciseEditingState.superseded)

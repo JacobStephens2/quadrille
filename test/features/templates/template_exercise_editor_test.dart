@@ -216,6 +216,10 @@ void main() {
                   findsNothing,
                 );
                 expect(find.text('Changed'), findsOneWidget);
+              } else {
+                navigator.currentState!.pop();
+                await tester.pumpAndSettle();
+                await drain(tester);
               }
             }
             expect(tester.takeException(), isNull);

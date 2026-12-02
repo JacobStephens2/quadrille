@@ -193,9 +193,7 @@ class _ExerciseEditorState extends State<_ExerciseEditor> {
                     const Text(
                       'This editor is no longer current. Close and reopen it.',
                     ),
-                  if (_completion.state ==
-                          PresentationCompletionState.eligible &&
-                      opening.errorMessage != null)
+                  if (_completion.canShowResult && opening.errorMessage != null)
                     Text(opening.errorMessage!),
                   FilledButton(
                     onPressed: enabled ? _save : null,

@@ -284,7 +284,7 @@ void main() {
     final shell = await _Shell.mount(tester);
     final completion = await shell.openCompletion(tester, root: true);
     completion.addListener(() {
-      if (completion.state == PresentationCompletionState.eligible) {
+      if (completion.state == PresentationCompletionState.pending) {
         shell.pushCover(root: true);
       }
     });
@@ -296,6 +296,31 @@ void main() {
     expect(completion.state, PresentationCompletionState.suppressed);
     expect(attempt.accepted, isEmpty);
     expect(find.text('Cover'), findsOneWidget);
+  });
+
+  testWidgets('completion observers only see eligible for an accepted result', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    final attempt = _Attempt();
+    completion.addListener(() {
+      if (completion.state == PresentationCompletionState.eligible) {
+        shell.pushCover(root: true);
+      }
+    });
+    final observed = <PresentationCompletionState>[];
+    completion.addListener(() => observed.add(completion.state));
+    final done = attempt.run(completion);
+    attempt.result.complete(_Result.failure);
+    await done;
+    await tester.pumpAndSettle();
+    final advertised = observed.contains(PresentationCompletionState.eligible);
+    expect(
+      advertised,
+      attempt.accepted.isNotEmpty,
+      reason: 'A listener must only be able to present accepted feedback.',
+    );
   });
 
   testWidgets('a throwing callback releases the claim for another attempt', (

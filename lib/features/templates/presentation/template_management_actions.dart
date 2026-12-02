@@ -99,8 +99,7 @@ class _NameDialogState extends State<_NameDialog> {
               onSubmitted: (_) => _save(),
             ),
             if (pending) const LinearProgressIndicator(),
-            if (_completion.state == PresentationCompletionState.eligible &&
-                opening.errorMessage != null)
+            if (_completion.canShowResult && opening.errorMessage != null)
               Text(opening.errorMessage!),
             if (obsolete)
               const Text(

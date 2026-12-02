@@ -115,7 +115,7 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
       final pending = opening.state == SessionNotesEditingState.pending;
       final error = !opening.isCurrent
           ? 'Your local profile changed. Close and reopen session notes.'
-          : _completion.state == PresentationCompletionState.eligible
+          : _completion.canShowResult
           ? opening.errorMessage
           : null;
       return PopScope(

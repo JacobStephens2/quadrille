@@ -84,11 +84,10 @@ class _DeleteHistorySessionDialogState
       final opening = widget.opening;
       final pending = opening.state == HistoryDeletionState.pending;
       final presentation = _completion.state;
-      final eligible = presentation == PresentationCompletionState.eligible;
       final error = switch (opening.state) {
-        HistoryDeletionState.failed when eligible =>
+        HistoryDeletionState.failed when _completion.canShowResult =>
           'Could not delete workout. Please try again.',
-        HistoryDeletionState.unavailable when eligible =>
+        HistoryDeletionState.unavailable when _completion.canShowResult =>
           'This workout is unavailable. Close and reopen History.',
         HistoryDeletionState.superseded
             when presentation != PresentationCompletionState.suppressed =>

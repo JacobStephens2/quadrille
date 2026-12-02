@@ -262,7 +262,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
                 const Text(
                   'This editor is no longer current. Close and reopen it.',
                 ),
-              if (_completion.state == PresentationCompletionState.eligible &&
+              if (_completion.canShowResult &&
                   widget.opening.state == TemplateExerciseEditingState.failed)
                 const Text('Could not save this row. Please try again.'),
               Row(

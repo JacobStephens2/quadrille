@@ -101,6 +101,9 @@ final class PresentationCompletion<R> extends ChangeNotifier {
 
   PresentationCompletionState get state => _state;
 
+  /// Whether the latest attempt's result may be shown by the modal.
+  bool get canShowResult => _state == PresentationCompletionState.eligible;
+
   /// Claims an attempt before notifying listeners or calling [submit].
   ///
   /// [submit] reports feature outcomes as values. Only a current source and
@@ -127,14 +130,13 @@ final class PresentationCompletion<R> extends ChangeNotifier {
         _setState(PresentationCompletionState.suppressed);
         return;
       }
-      _setState(PresentationCompletionState.eligible);
-      // A listener may have disposed the modal or covered its route.
-      if (_disposed) return;
-      if (!_opening.isCurrent) {
-        _setState(PresentationCompletionState.suppressed);
-        return;
+      _state = PresentationCompletionState.eligible;
+      // Apply the effect before notifying listeners that could cover the modal.
+      try {
+        onEligible(result);
+      } finally {
+        if (!_disposed) notifyListeners();
       }
-      onEligible(result);
     } finally {
       _running = false;
     }
