@@ -9,6 +9,98 @@ void main() {
   for (final rootModal in [true, false]) {
     final host = rootModal ? 'root dialog' : 'nearest sheet';
 
+    for (final result in _Result.values) {
+      testWidgets('$host accepts a current ${result.name}', (tester) async {
+        final shell = await _Shell.mount(tester);
+        final completion = await shell.openCompletion(tester, root: rootModal);
+        final attempt = _Attempt();
+        expect(completion.state, PresentationCompletionState.idle);
+        final done = attempt.run(completion);
+        expect(completion.state, PresentationCompletionState.pending);
+        expect(attempt.accepted, isEmpty);
+        attempt.result.complete(result);
+        await done;
+        expect(completion.state, PresentationCompletionState.eligible);
+        expect(attempt.accepted, [result]);
+      });
+    }
+
+    for (final returnBeforeSettlement in [false, true]) {
+      testWidgets(
+        '$host uncovered ${returnBeforeSettlement ? 'before' : 'after'} settlement',
+        (tester) async {
+          final shell = await _Shell.mount(tester);
+          final completion = await shell.openCompletion(
+            tester,
+            root: rootModal,
+          );
+          final attempt = _Attempt();
+          final done = attempt.run(completion);
+          final cover = shell.pushCover(root: !rootModal);
+          await tester.pumpAndSettle();
+          if (returnBeforeSettlement) {
+            cover.pop();
+            await tester.pumpAndSettle();
+          }
+          attempt.result.complete(_Result.failure);
+          await done;
+          if (returnBeforeSettlement) {
+            expect(completion.state, PresentationCompletionState.eligible);
+            expect(attempt.accepted, [_Result.failure]);
+          } else {
+            expect(find.text('Cover'), findsOneWidget);
+            cover.pop();
+            await tester.pumpAndSettle();
+            expect(completion.state, PresentationCompletionState.suppressed);
+            expect(attempt.accepted, isEmpty);
+
+            final retry = _Attempt();
+            final retried = retry.run(completion);
+            expect(completion.state, PresentationCompletionState.pending);
+            retry.result.complete(_Result.success);
+            await retried;
+            expect(completion.state, PresentationCompletionState.eligible);
+            expect(retry.accepted, [_Result.success]);
+            expect(attempt.accepted, isEmpty);
+          }
+        },
+      );
+    }
+
+    testWidgets('$host stays silent after settlement on an inactive tab', (
+      tester,
+    ) async {
+      final shell = await _Shell.mount(tester);
+      final completion = await shell.openCompletion(tester, root: rootModal);
+      final attempt = _Attempt();
+      final done = attempt.run(completion);
+      shell.navigation.goBranch(1);
+      await tester.pumpAndSettle();
+      attempt.result.complete(_Result.success);
+      await done;
+      shell.navigation.goBranch(0);
+      await tester.pumpAndSettle();
+      expect(completion.state, PresentationCompletionState.suppressed);
+      expect(attempt.accepted, isEmpty);
+    });
+
+    testWidgets('$host stops notifying when disposed during submission', (
+      tester,
+    ) async {
+      final shell = await _Shell.mount(tester);
+      final completion = await shell.openCompletion(tester, root: rootModal);
+      final changes = <PresentationCompletionState>[];
+      completion.addListener(() => changes.add(completion.state));
+      final attempt = _Attempt();
+      final done = attempt.run(completion);
+      (rootModal ? shell.root : shell.branch).currentState!.pop();
+      await tester.pumpAndSettle();
+      attempt.result.complete(_Result.success);
+      await done;
+      expect(changes, [PresentationCompletionState.pending]);
+      expect(attempt.accepted, isEmpty);
+    });
+
     testWidgets('$host permits its own current completion', (tester) async {
       final shell = await _Shell.mount(tester);
       final source = PresentationOpening.capture(shell.sourceContext);
@@ -25,15 +117,7 @@ void main() {
           final shell = await _Shell.mount(tester);
           final source = PresentationOpening.capture(shell.sourceContext);
           final modal = await shell.openModal(tester, source, root: rootModal);
-          final navigator = rootCover ? shell.root : shell.branch;
-          unawaited(
-            navigator.currentState!.push<void>(
-              DialogRoute<void>(
-                context: navigator.currentContext!,
-                builder: (_) => const AlertDialog(title: Text('Cover')),
-              ),
-            ),
-          );
+          final navigator = shell.pushCover(root: rootCover);
           await tester.pumpAndSettle();
           // Direct Navigator covers leave the GoRouter URI unchanged.
           expect(
@@ -41,7 +125,7 @@ void main() {
             '/source/leaf',
           );
           expect(modal.isCurrent, isFalse);
-          navigator.currentState!.pop();
+          navigator.pop();
           await tester.pumpAndSettle();
           expect(modal.isCurrent, isTrue);
         },
@@ -158,24 +242,112 @@ void main() {
     });
   }
 
+  testWidgets('completion rejects a same-URI replacement of its source', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    final attempt = _Attempt();
+    final done = attempt.run(completion);
+    shell.sourceRevision++;
+    shell.router.go('/source/leaf', extra: shell.sourceRevision);
+    await tester.pumpAndSettle();
+    attempt.result.complete(_Result.success);
+    await done;
+    expect(completion.state, PresentationCompletionState.suppressed);
+    expect(attempt.accepted, isEmpty);
+    expect(find.text('Owned modal'), findsOneWidget);
+  });
+
+  testWidgets('reentrant notifications and callback share one attempt', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    final first = _Attempt();
+    final duplicate = _Attempt()..result.complete(_Result.success);
+    completion.addListener(() => unawaited(duplicate.run(completion)));
+    final done = completion.run(() => first.result.future, (result) {
+      unawaited(duplicate.run(completion));
+      first.accepted.add(result);
+    });
+    first.result.complete(_Result.success);
+    await done;
+    expect(first.accepted, [_Result.success]);
+    expect(duplicate.submissions, 0);
+    expect(duplicate.accepted, isEmpty);
+  });
+
+  testWidgets('a listener can invalidate the route before the effect', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    completion.addListener(() {
+      if (completion.state == PresentationCompletionState.pending) {
+        shell.pushCover(root: true);
+      }
+    });
+    final attempt = _Attempt();
+    final done = attempt.run(completion);
+    attempt.result.complete(_Result.success);
+    await done;
+    await tester.pumpAndSettle();
+    expect(completion.state, PresentationCompletionState.suppressed);
+    expect(attempt.accepted, isEmpty);
+    expect(find.text('Cover'), findsOneWidget);
+  });
+
+  testWidgets('completion observers only see eligible for an accepted result', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    final attempt = _Attempt();
+    completion.addListener(() {
+      if (completion.state == PresentationCompletionState.eligible) {
+        shell.pushCover(root: true);
+      }
+    });
+    final observed = <PresentationCompletionState>[];
+    completion.addListener(() => observed.add(completion.state));
+    final done = attempt.run(completion);
+    attempt.result.complete(_Result.failure);
+    await done;
+    await tester.pumpAndSettle();
+    final advertised = observed.contains(PresentationCompletionState.eligible);
+    expect(
+      advertised,
+      attempt.accepted.isNotEmpty,
+      reason: 'A listener must only be able to present accepted feedback.',
+    );
+  });
+
+  testWidgets('a throwing callback releases the claim for another attempt', (
+    tester,
+  ) async {
+    final shell = await _Shell.mount(tester);
+    final completion = await shell.openCompletion(tester, root: true);
+    final done = completion.run(
+      () async => _Result.failure,
+      (_) => throw StateError('effect failed'),
+    );
+    await expectLater(done, throwsStateError);
+    final retry = _Attempt()..result.complete(_Result.success);
+    await retry.run(completion);
+    expect(retry.accepted, [_Result.success]);
+  });
+
   for (final rootCover in [true, false]) {
     testWidgets(
       'source rejects a ${rootCover ? 'root' : 'branch'} cover and recovers',
       (tester) async {
         final shell = await _Shell.mount(tester);
         final source = PresentationOpening.capture(shell.sourceContext);
-        final navigator = rootCover ? shell.root : shell.branch;
-        unawaited(
-          navigator.currentState!.push<void>(
-            DialogRoute<void>(
-              context: navigator.currentContext!,
-              builder: (_) => const AlertDialog(title: Text('Cover')),
-            ),
-          ),
-        );
+        final navigator = shell.pushCover(root: rootCover);
         await tester.pumpAndSettle();
         expect(source.isCurrent, isFalse);
-        navigator.currentState!.pop();
+        navigator.pop();
         await tester.pumpAndSettle();
         expect(source.isCurrent, isTrue);
       },
@@ -241,11 +413,13 @@ Future<PresentationOpening> _openModal(
   BuildContext context,
   PresentationOpening source, {
   required bool root,
+  Widget Function(PresentationOpening)? buildModal,
 }) async {
   late PresentationOpening modal;
   Widget builder(BuildContext context) {
     modal = source.bindModal(context);
-    return const AlertDialog(title: Text('Owned modal'));
+    return buildModal?.call(modal) ??
+        const AlertDialog(title: Text('Owned modal'));
   }
 
   if (root) {
@@ -255,6 +429,51 @@ Future<PresentationOpening> _openModal(
   }
   await tester.pumpAndSettle();
   return modal;
+}
+
+enum _Result { success, failure }
+
+class _Attempt {
+  final result = Completer<_Result>();
+  final accepted = <_Result>[];
+  int submissions = 0;
+
+  Future<void> run(PresentationCompletion<_Result> completion) =>
+      completion.run(() {
+        submissions++;
+        return result.future;
+      }, accepted.add);
+}
+
+class _CompletionHost extends StatefulWidget {
+  const _CompletionHost(this.presentation, this.onMount);
+
+  final PresentationOpening presentation;
+  final ValueChanged<PresentationCompletion<_Result>> onMount;
+
+  @override
+  State<_CompletionHost> createState() => _CompletionHostState();
+}
+
+class _CompletionHostState extends State<_CompletionHost> {
+  late final PresentationCompletion<_Result> _completion;
+
+  @override
+  void initState() {
+    super.initState();
+    _completion = widget.presentation.createCompletion<_Result>();
+    widget.onMount(_completion);
+  }
+
+  @override
+  void dispose() {
+    _completion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const AlertDialog(title: Text('Owned modal'));
 }
 
 class _Shell {
@@ -333,4 +552,33 @@ class _Shell {
     PresentationOpening source, {
     required bool root,
   }) => _openModal(tester, sourceContext, source, root: root);
+
+  Future<PresentationCompletion<_Result>> openCompletion(
+    WidgetTester tester, {
+    required bool root,
+  }) async {
+    late PresentationCompletion<_Result> completion;
+    await _openModal(
+      tester,
+      sourceContext,
+      PresentationOpening.capture(sourceContext),
+      root: root,
+      buildModal: (presentation) =>
+          _CompletionHost(presentation, (value) => completion = value),
+    );
+    return completion;
+  }
+
+  NavigatorState pushCover({required bool root}) {
+    final navigator = (root ? this.root : branch).currentState!;
+    unawaited(
+      navigator.push<void>(
+        DialogRoute<void>(
+          context: navigator.context,
+          builder: (_) => const AlertDialog(title: Text('Cover')),
+        ),
+      ),
+    );
+    return navigator;
+  }
 }

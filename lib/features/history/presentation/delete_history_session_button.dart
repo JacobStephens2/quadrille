@@ -57,46 +57,43 @@ class _DeleteHistorySessionDialog extends StatefulWidget {
 
 class _DeleteHistorySessionDialogState
     extends State<_DeleteHistorySessionDialog> {
-  bool _silent = false;
+  late final _completion = widget.presentation
+      .createCompletion<HistoryDeletionState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
 
   @override
   void dispose() {
+    _completion.dispose();
     widget.opening.release();
     super.dispose();
   }
 
   Future<void> _delete() async {
     if (!widget.opening.canSubmit) return;
-    setState(() => _silent = false);
-    final result = await widget.opening.delete();
-    if (!mounted) return;
-    if (!widget.presentation.isCurrent) {
-      // Suppress this attempt permanently, even if its confirmation reappears.
-      setState(() => _silent = true);
-      return;
-    }
-    if (widget.opening.isCurrent && result == HistoryDeletionState.deleted) {
-      Navigator.of(context).pop();
-    }
+    await _completion.run(widget.opening.delete, (result) {
+      if (result == HistoryDeletionState.deleted && widget.opening.isCurrent) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.opening,
+    listenable: _changes,
     builder: (context, _) {
       final opening = widget.opening;
       final pending = opening.state == HistoryDeletionState.pending;
-      final error = _silent
-          ? null
-          : switch (opening.state) {
-              HistoryDeletionState.failed =>
-                'Could not delete workout. Please try again.',
-              HistoryDeletionState.unavailable =>
-                'This workout is unavailable. Close and reopen History.',
-              HistoryDeletionState.superseded =>
-                'Your local profile changed. Close and reopen History.',
-              _ => null,
-            };
+      final presentation = _completion.state;
+      final error = switch (opening.state) {
+        HistoryDeletionState.failed when _completion.canShowResult =>
+          'Could not delete workout. Please try again.',
+        HistoryDeletionState.unavailable when _completion.canShowResult =>
+          'This workout is unavailable. Close and reopen History.',
+        HistoryDeletionState.superseded
+            when presentation != PresentationCompletionState.suppressed =>
+          'Your local profile changed. Close and reopen History.',
+        _ => null,
+      };
       return PopScope(
         canPop: !pending,
         child: AlertDialog(

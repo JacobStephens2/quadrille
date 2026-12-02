@@ -6,6 +6,7 @@ import '../../../core/database/database.dart';
 import 'package:countdown_ring/countdown_ring.dart';
 import '../../../core/domain/exercise_order.dart';
 import '../../../core/domain/rep_target.dart';
+import '../../../shared/presentation/presentation_opening.dart';
 import '../../session/presentation/start_workout.dart';
 import '../../session/session_starting.dart';
 import '../template_providers.dart';
@@ -80,11 +81,22 @@ class TemplateDetailScreen extends ConsumerWidget {
                   list[i].supersetGroup != list[i + 1].supersetGroup;
               return Divider(height: 1, thickness: endsGroup ? 1 : 0.4);
             },
-            itemBuilder: (context, i) => _RowTile(
-              row: list[i],
-              templateId: templateId,
-              editing: editing,
-            ),
+            itemBuilder: (_, i) {
+              final row = list[i];
+              return _RowTile(
+                row: row,
+                onEdit: () => showTemplateExerciseEditor(
+                  context,
+                  opening: editing.edit(templateId, rowId: row.id),
+                  existing: row,
+                ),
+                onDelete: () => _confirmDeleteRow(
+                  context,
+                  editing.deletion(templateId, row.id),
+                  row.displayName,
+                ),
+              );
+            },
           );
         },
       ),
@@ -134,13 +146,13 @@ class _StartWorkoutAction extends ConsumerWidget {
 class _RowTile extends StatelessWidget {
   const _RowTile({
     required this.row,
-    required this.templateId,
-    required this.editing,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final TemplateExercise row;
-  final String templateId;
-  final TemplateExerciseEditing editing;
+  final VoidCallback onEdit;
+  final Future<void> Function() onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +177,7 @@ class _RowTile extends StatelessWidget {
       key: ValueKey(row.id),
       direction: DismissDirection.endToStart,
       confirmDismiss: (_) async {
-        await _confirmDelete(context, editing.deletion(templateId, row.id));
+        await onDelete();
         return false;
       },
       background: Container(
@@ -185,68 +197,80 @@ class _RowTile extends StatelessWidget {
         title: Text(row.displayName),
         subtitle: Text([spec, if (row.notes != null) row.notes!].join('\n')),
         isThreeLine: row.notes != null,
-        onTap: () => showTemplateExerciseEditor(
-          context,
-          opening: editing.edit(templateId, rowId: row.id),
-          existing: row,
-        ),
+        onTap: onEdit,
       ),
     );
   }
+}
 
-  Future<void> _confirmDelete(
-    BuildContext context,
-    TemplateExerciseDeletionOpening opening,
-  ) async {
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (_) =>
-            _DeleteRowDialog(opening: opening, name: row.displayName),
-      );
-    } finally {
-      opening.release();
-    }
+Future<void> _confirmDeleteRow(
+  BuildContext screenContext,
+  TemplateExerciseDeletionOpening opening,
+  String name,
+) async {
+  try {
+    final presentation = PresentationOpening.capture(screenContext);
+    await showDialog<void>(
+      context: screenContext,
+      builder: (context) => _DeleteRowDialog(
+        opening: opening,
+        name: name,
+        presentation: presentation.bindModal(context),
+      ),
+    );
+  } finally {
+    opening.release();
   }
 }
 
 class _DeleteRowDialog extends StatefulWidget {
-  const _DeleteRowDialog({required this.opening, required this.name});
+  const _DeleteRowDialog({
+    required this.opening,
+    required this.name,
+    required this.presentation,
+  });
 
   final TemplateExerciseDeletionOpening opening;
   final String name;
+  final PresentationOpening presentation;
 
   @override
   State<_DeleteRowDialog> createState() => _DeleteRowDialogState();
 }
 
 class _DeleteRowDialogState extends State<_DeleteRowDialog> {
+  late final _completion = widget.presentation
+      .createCompletion<TemplateExerciseEditingState>();
+  late final _changes = Listenable.merge([widget.opening, _completion]);
+
   @override
   void dispose() {
+    _completion.dispose();
     widget.opening.release();
     super.dispose();
   }
 
   Future<void> _delete() async {
-    final result = await widget.opening.delete();
-    if (result == TemplateExerciseEditingState.succeeded &&
-        mounted &&
-        widget.opening.isCurrent &&
-        ModalRoute.of(context)?.isCurrent == true) {
-      Navigator.of(context).pop();
-    }
+    if (!widget.opening.canSubmit) return;
+    await _completion.run(widget.opening.delete, (result) {
+      if (result == TemplateExerciseEditingState.succeeded &&
+          widget.opening.isCurrent) {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.opening,
+    listenable: _changes,
     builder: (context, _) => AlertDialog(
       title: const Text('Delete row?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text('Remove "${widget.name}" from this template?'),
-          if (widget.opening.state == TemplateExerciseEditingState.failed)
+          if (_completion.canShowResult &&
+              widget.opening.state == TemplateExerciseEditingState.failed)
             const Text('Could not delete this row. Please try again.'),
           if (widget.opening.state == TemplateExerciseEditingState.superseded)
             const Text(

@@ -72,6 +72,11 @@ void main() {
         ),
         isEmpty,
       );
+      final tombstone = await tester.runAsync(
+        () => fixture.a.select(fixture.a.templateExercises).getSingle(),
+      );
+      expect(tombstone?.id, 'r1');
+      expect(tombstone?.deletedAt, isNotNull);
       expect(fixture.aRepository.submissions, 2);
       expect(tester.takeException(), isNull);
     },
@@ -170,8 +175,22 @@ void main() {
           );
           if (!remove) {
             expect(find.text('Delete row?'), findsOneWidget);
-            navigator.currentState!.pop();
-            await tester.pumpAndSettle();
+            expect(
+              find.text('Could not delete this row. Please try again.'),
+              findsNothing,
+            );
+            if (fails) {
+              fixture.aRepository.waiting = null;
+              fixture.aRepository.fail = false;
+              await tester.tap(deleteButton());
+              await drain(tester);
+              expect(find.text('Delete row?'), findsNothing);
+              expect(find.text('Bench Press'), findsNothing);
+              expect(
+                find.text('No exercises in this template'),
+                findsOneWidget,
+              );
+            }
           }
           expect(tester.takeException(), isNull);
         },
