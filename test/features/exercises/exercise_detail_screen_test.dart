@@ -72,6 +72,56 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final accessibleNavigation in [false, true]) {
+    testWidgets(
+      accessibleNavigation
+          ? 'keeps the busy report confirmation with accessible navigation'
+          : 'dismisses the busy report confirmation after the default timeout',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(
+              accessibleNavigation: accessibleNavigation,
+            );
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+
+        try {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const MaterialApp(
+                home: ExerciseDetailScreen(exerciseId: 'catalog-bench'),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final reportButton = find.widgetWithText(
+            TextButton,
+            'Equipment busy',
+          );
+          final confirmation = find.text('Equipment was busy');
+          final undo = find.text('Undo');
+
+          await tester.tap(reportButton);
+          await tester.pumpAndSettle();
+          expect(confirmation, findsOneWidget);
+          expect(undo, findsOneWidget);
+
+          await tester.pump(Duration(seconds: accessibleNavigation ? 30 : 5));
+          await tester.pumpAndSettle();
+
+          final expected = accessibleNavigation ? findsOneWidget : findsNothing;
+          expect(confirmation, expected);
+          expect(undo, expected);
+          expect(find.text('1 busy report'), findsOneWidget);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+    );
+  }
+
   testWidgets(
     'an open exercise detail shows a completed workout and its records',
     (tester) async {

@@ -28,6 +28,7 @@ class EquipmentBusyButton extends ConsumerWidget {
     if (!context.mounted || !result.isCurrent) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        persist: result.saved && MediaQuery.accessibleNavigationOf(context),
         content: Text(
           result.saved
               ? 'Equipment was busy'
