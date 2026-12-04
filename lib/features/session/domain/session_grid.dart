@@ -20,7 +20,6 @@ class SessionGridRow {
   final PreviousSessionExercise? previous;
 
   List<SetEntry> get previousSets => previous?.sets ?? const [];
-  String? get previousSummary => previous?.summary;
 
   bool get isDurationBased =>
       exercise.loadKind == LoadKind.timeOnly ||

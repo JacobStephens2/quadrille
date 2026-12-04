@@ -413,6 +413,7 @@ void main() {
         previous: withHistory
             ? PreviousSessionExercise(
                 exercise: exercise,
+                workoutStartedAt: DateTime(2025, 8, 15, 12),
                 sets: [for (var n = 1; n <= 4; n++) set(n, completed: true)],
               )
             : null,
@@ -422,18 +423,24 @@ void main() {
           child: MaterialApp(
             home: Scaffold(
               body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () =>
-                      showSetEntrySheet(context, row: row, set: pending),
-                  child: const Text('Open'),
+                builder: (context) => SessionExerciseCard(
+                  row: row,
+                  onTapSet: (set) =>
+                      showSetEntrySheet(context, row: row, set: set),
                 ),
               ),
             ),
           ),
         ),
       );
-      await tester.tap(find.text('Open'));
+      final summary = find.text('Last: 70 lb × 10, 10, 10, 10 · Aug 15, 2025');
+      expect(summary, withHistory ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('Set 1').first);
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(BottomSheet), matching: summary),
+        withHistory ? findsOneWidget : findsNothing,
+      );
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

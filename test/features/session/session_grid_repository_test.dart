@@ -12,7 +12,13 @@ import 'package:quadrille/features/session/domain/session_grid.dart';
 // Compare all observable snapshots and values, including optional references.
 List<Object?> contents(List<SessionGridRow> grid) => [
   for (final row in grid)
-    [row.exercise, row.sets, row.previous?.exercise, row.previousSets],
+    [
+      row.exercise,
+      row.sets,
+      row.previous?.exercise,
+      row.previous?.workoutStartedAt,
+      row.previousSets,
+    ],
 ];
 
 class GridObservation {
@@ -64,8 +70,13 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> seed(String id, int day, {bool completed = false}) async {
-    final date = DateTime(2026, 1, day);
+  Future<void> seed(
+    String id,
+    int day, {
+    bool completed = false,
+    int month = 1,
+  }) async {
+    final date = DateTime(2026, month, day);
     await db
         .into(db.workoutSessions)
         .insert(
@@ -91,6 +102,7 @@ void main() {
             displayName: 'Bench Press',
             orderLabel: '1',
             sortIndex: 10,
+            repMax: const Value(10),
             createdAt: date,
             updatedAt: date,
           ),
@@ -121,8 +133,15 @@ void main() {
     'fresh and first watched grids include the same complete history',
     () async {
       await seed('previous', 1, completed: true);
-      await sessions.saveSet('previous-1', weight: 70, reps: 10);
-      await seed('current', 10);
+      for (final number in [3, 1, 2]) {
+        await sessions.saveSet('previous-$number', weight: 70, reps: 10);
+      }
+      await seed('skipped', 1, completed: true, month: 10);
+      await sessions.saveSet('skipped-1', status: SetStatus.skipped);
+      await seed('deleted', 2, completed: true, month: 10);
+      await sessions.saveSet('deleted-1', weight: 80, reps: 8);
+      await sessions.deleteSet('deleted-1');
+      await seed('current', 10, month: 10);
       await sessions.saveSet(
         'current-2',
         status: SetStatus.skipped,
@@ -148,8 +167,10 @@ void main() {
 
       expect(contents(first), contents(fresh));
       expect(first.single.previous!.exercise.id, 'previous-exercise');
-      expect(first.single.previousSets.single.weight, 70);
+      expect(first.single.previous!.workoutStartedAt, DateTime(2026));
+      expect(first.single.previousSets.map((set) => set.setNumber), [1, 2, 3]);
       expect(first.single.prefillWeightFor(first.single.sets.first), 70);
+      expect(first.single.isReadyToProgress, isTrue);
       expect(first.single.sets.map((set) => set.setNumber), [1, 2, 3, 4]);
       expect(first.single.sets.map((set) => set.status), [
         SetStatus.pending,
@@ -391,11 +412,7 @@ void main() {
         'latest-exercise',
         75,
       );
-      await change(
-        () => sessions.deleteSet('latest-1'),
-        'latest-exercise',
-        null,
-      );
+      await change(() => sessions.deleteSet('latest-1'), null, null);
       await change(
         () async {
           await (db.update(

@@ -5,12 +5,17 @@ import '../../../core/domain/enums.dart';
 import '../../../core/formatting/compact_number.dart';
 import 'reps_in_reserve.dart';
 
-/// The historical snapshot and its completed working sets, in set order.
+/// The historical snapshot, workout start, and completed working sets in order.
 @immutable
 class PreviousSessionExercise {
-  const PreviousSessionExercise({required this.exercise, required this.sets});
+  const PreviousSessionExercise({
+    required this.exercise,
+    required this.workoutStartedAt,
+    required this.sets,
+  });
 
   final SessionExercise exercise;
+  final DateTime workoutStartedAt;
   final List<SetEntry> sets;
 
   /// Consecutive sets at the same load share a compact weight prefix.
