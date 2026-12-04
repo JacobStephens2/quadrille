@@ -6,6 +6,11 @@ import '../../../core/domain/ids.dart';
 import '../domain/previous_session_exercise.dart';
 import '../domain/session_grid.dart';
 
+typedef _PreviousPerformance = ({
+  DateTime completedAt,
+  PreviousSessionExercise reference,
+});
+
 /// Persistence for live and historical workout sessions.
 ///
 /// The defining behaviour is [startFromTemplate]: it *snapshots* the template
@@ -48,29 +53,28 @@ class SessionRepository {
   /// (including renames) or case-insensitive display name, using the row to
   /// break recency ties.
   Future<Map<String, PreviousSessionExercise>> _readPreviousExercises(
-    String sessionId,
+    WorkoutSession current,
+    List<SessionExercise> exercises,
   ) async {
-    final current = _db.alias(_db.sessionExercises, 'current_exercise');
-    final active = _db.alias(_db.workoutSessions, 'current_session');
+    if (exercises.isEmpty) return {};
     final previous = _db.sessionExercises;
     final session = _db.workoutSessions;
     final entries = _db.setEntries;
-    final sameSource =
-        current.sourceTemplateExerciseId.isNotNull() &
-        previous.sourceTemplateExerciseId.isNotNull() &
-        previous.sourceTemplateExerciseId.equalsExp(
-          current.sourceTemplateExerciseId,
-        );
+    final sourceIds = exercises.map((e) => e.sourceTemplateExerciseId).nonNulls;
+    final names = {for (final e in exercises) e.displayName.toLowerCase()};
+    // SQLite lower() folds only ASCII. Compare distinct spellings in Dart so
+    // the set query can still filter by exact names in the database.
+    final spellings =
+        await (_db.selectOnly(previous, distinct: true)
+              ..addColumns([previous.displayName])
+              ..where(previous.deletedAt.isNull()))
+            .map((row) => row.read(previous.displayName)!)
+            .get();
+    final matchingNames = spellings.where(
+      (name) => names.contains(name.toLowerCase()),
+    );
     final query =
-        _db.select(current).join([
-            innerJoin(active, active.id.equalsExp(current.sessionId)),
-            innerJoin(
-              previous,
-              sameSource |
-                  previous.displayName.lower().equalsExp(
-                    current.displayName.lower(),
-                  ),
-            ),
+        _db.select(previous).join([
             innerJoin(session, session.id.equalsExp(previous.sessionId)),
             innerJoin(
               entries,
@@ -81,14 +85,13 @@ class SessionRepository {
             ),
           ])
           ..where(
-            current.sessionId.equals(sessionId) &
-                current.deletedAt.isNull() &
-                active.deletedAt.isNull() &
-                previous.deletedAt.isNull() &
+            previous.deletedAt.isNull() &
                 session.deletedAt.isNull() &
-                session.id.equals(sessionId).not() &
+                session.id.equals(current.id).not() &
                 session.status.equalsValue(SessionStatus.completed) &
-                session.completedAt.isSmallerOrEqual(active.startedAt),
+                session.completedAt.isSmallerOrEqualValue(current.startedAt) &
+                (previous.sourceTemplateExerciseId.isIn(sourceIds) |
+                    previous.displayName.isIn(matchingNames)),
           )
           ..orderBy([
             OrderingTerm(
@@ -99,27 +102,59 @@ class SessionRepository {
               expression: session.startedAt,
               mode: OrderingMode.desc,
             ),
-            OrderingTerm(expression: sameSource, mode: OrderingMode.desc),
             OrderingTerm(expression: previous.id),
             OrderingTerm(expression: entries.setNumber),
           ]);
-    final history = <String, PreviousSessionExercise>{};
+    final performances = <String, _PreviousPerformance>{};
     for (final row in await query.get()) {
-      final currentId = row.readTable(current).id;
       final snapshot = row.readTable(previous);
-      final reference = history.putIfAbsent(
-        currentId,
-        () => PreviousSessionExercise(
-          exercise: snapshot,
-          workoutStartedAt: row.readTable(session).startedAt,
-          sets: [],
-        ),
-      );
-      if (reference.exercise.id == snapshot.id) {
-        reference.sets.add(row.readTable(entries));
-      }
+      final performance = performances.putIfAbsent(snapshot.id, () {
+        final workout = row.readTable(session);
+        return (
+          completedAt: workout.completedAt!,
+          reference: PreviousSessionExercise(
+            exercise: snapshot,
+            workoutStartedAt: workout.startedAt,
+            sets: [],
+          ),
+        );
+      });
+      performance.reference.sets.add(row.readTable(entries));
     }
-    return history;
+
+    final bySource = <String, _PreviousPerformance>{};
+    final byName = <String, _PreviousPerformance>{};
+    for (final performance in performances.values) {
+      final snapshot = performance.reference.exercise;
+      final sourceId = snapshot.sourceTemplateExerciseId;
+      if (sourceId != null) {
+        bySource.putIfAbsent(sourceId, () => performance);
+      }
+      byName.putIfAbsent(snapshot.displayName.toLowerCase(), () => performance);
+    }
+    final references = <String, PreviousSessionExercise>{};
+    for (final exercise in exercises) {
+      final performance = _newestPerformance(
+        bySource[exercise.sourceTemplateExerciseId],
+        byName[exercise.displayName.toLowerCase()],
+      );
+      if (performance != null) references[exercise.id] = performance.reference;
+    }
+    return references;
+  }
+
+  _PreviousPerformance? _newestPerformance(
+    _PreviousPerformance? sameRow,
+    _PreviousPerformance? sameName,
+  ) {
+    if (sameRow == null || sameName == null) return sameRow ?? sameName;
+    final completionOrder = sameRow.completedAt.compareTo(sameName.completedAt);
+    if (completionOrder != 0) return completionOrder > 0 ? sameRow : sameName;
+    return sameRow.reference.workoutStartedAt.isBefore(
+          sameName.reference.workoutStartedAt,
+        )
+        ? sameName
+        : sameRow;
   }
 
   /// Complete Session grid from one database snapshot, including history.
@@ -144,7 +179,7 @@ class SessionRepository {
                       s.deletedAt.isNull(),
                 ))
                 .get();
-        final previous = await _readPreviousExercises(sessionId);
+        final previous = await _readPreviousExercises(session, exercises);
         return _assembleGrid(exercises, sets, previous);
       });
 

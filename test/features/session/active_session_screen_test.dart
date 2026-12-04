@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -289,6 +290,10 @@ void main() {
               );
             }
             await sessions.completeSession(previousId);
+            final previousDate = DateTime(2025, 8, 15, 12);
+            await (db.update(db.workoutSessions)
+                  ..where((session) => session.id.equals(previousId)))
+                .write(WorkoutSessionsCompanion(startedAt: Value(previousDate)));
             sessionId = await sessions.startFromTemplate(templateId);
           });
 
@@ -313,14 +318,15 @@ void main() {
           final summary = unilateral
               ? 'Last: 70 lb × L10/R10 @0, L10/R10, L10/R10, L10/R${ready ? 10 : 9}'
               : 'Last: 70 lb × 10 @0, 10, 10, ${ready ? 10 : 9}';
-          expect(find.text(summary), findsOneWidget);
+          final datedSummary = find.text('$summary · Aug 15, 2025');
+          expect(datedSummary, findsOneWidget);
           final badge = find.text('Ready to progress (+weight)');
           expect(badge, ready ? findsOneWidget : findsNothing);
 
           await tester.tap(find.text('Set 1').first);
           await tester.pumpAndSettle();
 
-          expect(find.text(summary), findsNWidgets(2));
+          expect(datedSummary, findsNWidgets(2));
           expect(badge, ready ? findsNWidgets(2) : findsNothing);
           final weight = find.widgetWithText(TextField, 'Weight (lb)');
           expect(tester.widget<TextField>(weight).controller!.text, '70');

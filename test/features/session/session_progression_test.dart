@@ -170,7 +170,7 @@ void main() {
       loggedSet(6, reps: 8, rpe: 10),
     ]);
     expect(
-      row.previousSummary,
+      row.previous!.summary,
       'Last: 70 lb × 10 @3+, 10 @2, 9 @1, 9, 8 @0.5, 8 @0',
     );
   });
@@ -187,12 +187,12 @@ void main() {
       ).copyWith(weightUnit: WeightUnit.kg),
     ], unilateral: true);
     expect(
-      row.previousSummary,
+      row.previous!.summary,
       'Last: 70 lb × L10/R9; 65.5 lb × L8/R8; 30 kg × L8/R7',
     );
-    expect(gridWithHistory([]).previousSummary, isNull);
+    expect(gridWithHistory([]).previous!.summary, isNull);
     expect(
-      gridWithHistory([loggedSet(1, weight: null)]).previousSummary,
+      gridWithHistory([loggedSet(1, weight: null)]).previous!.summary,
       'Last: 10',
     );
   });

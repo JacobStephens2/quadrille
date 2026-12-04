@@ -78,14 +78,18 @@ void main() {
     }
   }
 
-  Future<void> seedActive({String? source = 'bench-row', int month = 1}) =>
-      seedSession(
-        'active',
-        10,
-        source: source,
-        month: month,
-        status: SessionStatus.active,
-      );
+  Future<void> seedActive({
+    String? source = 'bench-row',
+    String name = 'Bench Press',
+    int month = 1,
+  }) => seedSession(
+    'active',
+    10,
+    name: name,
+    source: source,
+    month: month,
+    status: SessionStatus.active,
+  );
 
   test(
     'a newer name match takes priority over an older same-row match',
@@ -123,22 +127,30 @@ void main() {
     },
   );
 
-  test(
-    'display names match across template rows with different case',
-    () async {
-      await seedSession(
-        'previous',
-        1,
-        name: 'bench press',
-        source: 'other-row',
-      );
-      await seedActive();
+  for (final (previousName, currentName) in [
+    ('bench press', 'Bench Press'),
+    ('épaulé', 'Épaulé'),
+    ('Élévations latérales', 'élévations latérales'),
+  ]) {
+    test(
+      'display names match across template rows with different case ($previousName)',
+      () async {
+        await seedSession(
+          'previous',
+          1,
+          name: previousName,
+          source: 'other-row',
+        );
+        await seedActive(name: currentName);
 
-      final grid = await sessions.readGrid('active');
+        final fresh = await sessions.readGrid('active');
+        final watched = await sessions.watchGrid('active').first;
 
-      expect(grid.single.previous?.exercise.id, 'previous-exercise');
-    },
-  );
+        expect(fresh.single.previous?.exercise.id, 'previous-exercise');
+        expect(watched.single.previous?.exercise.id, 'previous-exercise');
+      },
+    );
+  }
 
   test('an exercise without a source ID falls back by name', () async {
     await seedSession('previous', 1);
