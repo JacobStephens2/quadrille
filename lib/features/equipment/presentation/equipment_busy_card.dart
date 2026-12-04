@@ -26,9 +26,10 @@ class EquipmentBusyButton extends ConsumerWidget {
     );
     final result = await controller.record();
     if (!context.mounted || !result.isCurrent) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        persist: result.saved && MediaQuery.accessibleNavigationOf(context),
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      _EquipmentBusySnackBar(
+        messenger: messenger,
         content: Text(
           result.saved
               ? 'Equipment was busy'
@@ -50,6 +51,34 @@ class EquipmentBusyButton extends ConsumerWidget {
                 },
               ),
       ),
+    );
+  }
+}
+
+class _EquipmentBusySnackBar extends SnackBar {
+  const _EquipmentBusySnackBar({
+    super.key,
+    required super.content,
+    super.action,
+    super.animation,
+    required this.messenger,
+  });
+
+  final ScaffoldMessengerState messenger;
+
+  // The messenger reads persist at timeout, after accessibility may have changed.
+  @override
+  bool get persist =>
+      action != null && MediaQuery.accessibleNavigationOf(messenger.context);
+
+  @override
+  SnackBar withAnimation(Animation<double> newAnimation, {Key? fallbackKey}) {
+    return _EquipmentBusySnackBar(
+      key: key ?? fallbackKey,
+      content: content,
+      action: action,
+      animation: newAnimation,
+      messenger: messenger,
     );
   }
 }
