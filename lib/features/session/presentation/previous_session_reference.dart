@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../domain/session_grid.dart';
 
@@ -10,15 +11,18 @@ class PreviousSessionReference extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final summary = row.previousSummary;
+    final previous = row.previous;
+    if (previous == null) return const SizedBox.shrink();
+    final summary = previous.summary;
     if (summary == null) return const SizedBox.shrink();
+    final date = DateFormat.yMMMd().format(previous.workoutStartedAt.toLocal());
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
         Text(
-          summary,
+          '$summary · $date',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

@@ -44,9 +44,9 @@ class SessionRepository {
       .watch()
       .asyncMap((_) => readGrid(sessionId));
 
-  /// Last completed exercise before this session began, preferring the same
-  /// template row even when its display name has since changed. Name matching
-  /// is the fallback for recreated rows and exercises on other templates.
+  /// Most recent prior exercise with completed sets. Match by template row
+  /// (including renames) or case-insensitive display name, using the row to
+  /// break recency ties.
   Future<Map<String, PreviousSessionExercise>> _readPreviousExercises(
     String sessionId,
   ) async {
@@ -66,10 +66,13 @@ class SessionRepository {
             innerJoin(active, active.id.equalsExp(current.sessionId)),
             innerJoin(
               previous,
-              sameSource | previous.displayName.equalsExp(current.displayName),
+              sameSource |
+                  previous.displayName.lower().equalsExp(
+                    current.displayName.lower(),
+                  ),
             ),
             innerJoin(session, session.id.equalsExp(previous.sessionId)),
-            leftOuterJoin(
+            innerJoin(
               entries,
               entries.sessionExerciseId.equalsExp(previous.id) &
                   entries.status.equalsValue(SetStatus.completed) &
@@ -88,7 +91,6 @@ class SessionRepository {
                 session.completedAt.isSmallerOrEqual(active.startedAt),
           )
           ..orderBy([
-            OrderingTerm(expression: sameSource, mode: OrderingMode.desc),
             OrderingTerm(
               expression: session.completedAt,
               mode: OrderingMode.desc,
@@ -97,6 +99,7 @@ class SessionRepository {
               expression: session.startedAt,
               mode: OrderingMode.desc,
             ),
+            OrderingTerm(expression: sameSource, mode: OrderingMode.desc),
             OrderingTerm(expression: previous.id),
             OrderingTerm(expression: entries.setNumber),
           ]);
@@ -106,11 +109,14 @@ class SessionRepository {
       final snapshot = row.readTable(previous);
       final reference = history.putIfAbsent(
         currentId,
-        () => PreviousSessionExercise(exercise: snapshot, sets: []),
+        () => PreviousSessionExercise(
+          exercise: snapshot,
+          workoutStartedAt: row.readTable(session).startedAt,
+          sets: [],
+        ),
       );
       if (reference.exercise.id == snapshot.id) {
-        final set = row.readTableOrNull(entries);
-        if (set != null) reference.sets.add(set);
+        reference.sets.add(row.readTable(entries));
       }
     }
     return history;

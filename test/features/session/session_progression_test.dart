@@ -69,6 +69,7 @@ SessionGridRow gridWithHistory(
       plannedSets: previousPlannedSets,
       unilateral: unilateral,
     ),
+    workoutStartedAt: _date,
     sets: previousSets,
   ),
 );
