@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -27,29 +29,26 @@ class EquipmentBusyButton extends ConsumerWidget {
     final result = await controller.record();
     if (!context.mounted || !result.isCurrent) return;
     final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      _EquipmentBusySnackBar(
-        messenger: messenger,
-        content: Text(
-          result.saved
-              ? 'Equipment was busy'
-              : 'Could not save busy report. Try again.',
-        ),
-        action: !result.saved
-            ? null
-            : SnackBarAction(
-                label: 'Undo',
-                onPressed: () async {
-                  final undone = await result.undo();
-                  if (!undone && context.mounted && result.isCurrent) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Could not undo busy report. Try again.'),
-                      ),
-                    );
-                  }
-                },
+    if (!result.saved) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not save busy report. Try again.')),
+      );
+      return;
+    }
+    _EquipmentBusySnackBar.show(
+      messenger,
+      SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          final undone = await result.undo();
+          if (!undone && context.mounted && result.isCurrent) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not undo busy report. Try again.'),
               ),
+            );
+          }
+        },
       ),
     );
   }
@@ -59,17 +58,16 @@ class _EquipmentBusySnackBar extends SnackBar {
   const _EquipmentBusySnackBar({
     super.key,
     required super.content,
-    super.action,
+    required super.action,
     super.animation,
-    required this.messenger,
+    required this.keepAtTimeout,
   });
 
-  final ScaffoldMessengerState messenger;
+  final bool Function() keepAtTimeout;
 
   // The messenger reads persist at timeout, after accessibility may have changed.
   @override
-  bool get persist =>
-      action != null && MediaQuery.accessibleNavigationOf(messenger.context);
+  bool get persist => keepAtTimeout();
 
   @override
   SnackBar withAnimation(Animation<double> newAnimation, {Key? fallbackKey}) {
@@ -78,7 +76,49 @@ class _EquipmentBusySnackBar extends SnackBar {
       content: content,
       action: action,
       animation: newAnimation,
-      messenger: messenger,
+      keepAtTimeout: keepAtTimeout,
+    );
+  }
+
+  static void show(ScaffoldMessengerState messenger, SnackBarAction action) {
+    var awaitingStandardNavigation = false;
+    final presentation = messenger.showSnackBar(
+      _EquipmentBusySnackBar(
+        action: action,
+        keepAtTimeout: () {
+          awaitingStandardNavigation = MediaQuery.accessibleNavigationOf(
+            messenger.context,
+          );
+          return awaitingStandardNavigation;
+        },
+        content: Builder(
+          builder: (context) {
+            final accessible = MediaQuery.accessibleNavigationOf(context);
+            // The messenger's timer has already fired. Finish the dismissal
+            // after the frame that restores standard navigation.
+            if (awaitingStandardNavigation && !accessible) {
+              Timer.run(() {
+                if (!context.mounted ||
+                    !messenger.mounted ||
+                    !awaitingStandardNavigation ||
+                    MediaQuery.accessibleNavigationOf(messenger.context)) {
+                  return;
+                }
+                awaitingStandardNavigation = false;
+                messenger.hideCurrentSnackBar(
+                  reason: SnackBarClosedReason.timeout,
+                );
+              });
+            }
+            return const Text('Equipment was busy');
+          },
+        ),
+      ),
+    );
+    unawaited(
+      presentation.closed.then((_) {
+        awaitingStandardNavigation = false;
+      }),
     );
   }
 }

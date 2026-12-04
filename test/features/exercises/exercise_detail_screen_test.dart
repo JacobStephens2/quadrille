@@ -72,55 +72,88 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  for (final accessibleNavigation in [false, true]) {
-    testWidgets(
-      accessibleNavigation
-          ? 'keeps the busy report confirmation with accessible navigation'
-          : 'dismisses the busy report confirmation after the default timeout',
-      (tester) async {
-        tester.platformDispatcher.accessibilityFeaturesTestValue =
-            FakeAccessibilityFeatures(
-              accessibleNavigation: accessibleNavigation,
-            );
-        addTearDown(
-          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-        );
+  void testBusyConfirmation(
+    String description, {
+    required bool initiallyAccessible,
+    Duration? toggleAccessibilityAfter,
+  }) {
+    testWidgets(description, (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(accessibleNavigation: initiallyAccessible);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
 
-        try {
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: const MaterialApp(
-                home: ExerciseDetailScreen(exerciseId: 'catalog-bench'),
-              ),
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: ExerciseDetailScreen(exerciseId: 'catalog-bench'),
             ),
-          );
-          await tester.pumpAndSettle();
-          final reportButton = find.widgetWithText(
-            TextButton,
-            'Equipment busy',
-          );
-          final confirmation = find.text('Equipment was busy');
-          final undo = find.text('Undo');
+          ),
+        );
+        await tester.pumpAndSettle();
+        final reportButton = find.widgetWithText(TextButton, 'Equipment busy');
+        final confirmation = find.text('Equipment was busy');
+        final undo = find.text('Undo');
 
-          await tester.tap(reportButton);
+        await tester.tap(reportButton);
+        await tester.pumpAndSettle();
+        expect(confirmation, findsOneWidget);
+        expect(undo, findsOneWidget);
+
+        var accessible = initiallyAccessible;
+        if (toggleAccessibilityAfter != null) {
+          await tester.pump(toggleAccessibilityAfter);
           await tester.pumpAndSettle();
           expect(confirmation, findsOneWidget);
           expect(undo, findsOneWidget);
 
-          await tester.pump(Duration(seconds: accessibleNavigation ? 30 : 5));
-          await tester.pumpAndSettle();
-
-          final expected = accessibleNavigation ? findsOneWidget : findsNothing;
-          expect(confirmation, expected);
-          expect(undo, expected);
-          expect(find.text('1 busy report'), findsOneWidget);
-        } finally {
-          await tester.pumpWidget(const SizedBox.shrink());
+          accessible = !initiallyAccessible;
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(accessibleNavigation: accessible);
+          await tester.pump();
         }
-      },
-    );
+        final verificationTime = Duration(seconds: accessible ? 30 : 5);
+        await tester.pump(
+          verificationTime - (toggleAccessibilityAfter ?? Duration.zero),
+        );
+        await tester.pumpAndSettle();
+
+        final expected = accessible ? findsOneWidget : findsNothing;
+        expect(confirmation, expected);
+        expect(undo, expected);
+        expect(find.text('1 busy report'), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
   }
+
+  testBusyConfirmation(
+    'dismisses the busy report confirmation after the default timeout',
+    initiallyAccessible: false,
+  );
+  testBusyConfirmation(
+    'keeps the busy report confirmation with accessible navigation',
+    initiallyAccessible: true,
+  );
+  testBusyConfirmation(
+    'keeps Undo when accessible navigation is enabled before timeout',
+    initiallyAccessible: false,
+    toggleAccessibilityAfter: const Duration(seconds: 1),
+  );
+  testBusyConfirmation(
+    'dismisses the confirmation when accessible navigation is disabled before timeout',
+    initiallyAccessible: true,
+    toggleAccessibilityAfter: const Duration(seconds: 1),
+  );
+  testBusyConfirmation(
+    'dismisses the confirmation when accessible navigation is disabled after timeout',
+    initiallyAccessible: true,
+    toggleAccessibilityAfter: const Duration(seconds: 5),
+  );
 
   testWidgets(
     'an open exercise detail shows a completed workout and its records',
