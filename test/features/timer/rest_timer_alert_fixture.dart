@@ -88,6 +88,7 @@ class RecordingNotifications implements NotificationService {
 class RecordingWatch implements WatchService {
   PendingCall? updating;
   PendingCall? clearing;
+  WatchSnapshot? snapshot;
   final snapshots = <WatchSnapshot>[];
   int clears = 0;
   String? profileAtClear;
@@ -97,12 +98,14 @@ class RecordingWatch implements WatchService {
   @override
   Future<void> updateSnapshot(WatchSnapshot snapshot) async {
     await updating?.wait();
+    this.snapshot = snapshot;
     snapshots.add(snapshot);
   }
 
   @override
   Future<void> clear() async {
     await clearing?.wait();
+    snapshot = null;
     clears++;
     profileAtClear = readProfile?.call();
     recordEvent?.call('watch.clear');

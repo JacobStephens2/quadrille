@@ -152,8 +152,9 @@ class RestTimerController {
   Future<void> _project(
     ActiveTimer timer,
     _TimerPersistence store,
-    Object generation,
-  ) async {
+    Object generation, {
+    bool scheduleWebPush = true,
+  }) async {
     if (!_canPublish(store, generation)) return;
     final scheduled = await _scheduleNotification(
       timer,
@@ -185,7 +186,7 @@ class RestTimerController {
       }
       return;
     }
-    await _scheduleWebPush(timer, store, generation);
+    if (scheduleWebPush) await _scheduleWebPush(timer, store, generation);
   }
 
   Future<bool> _scheduleNotification(
@@ -264,9 +265,8 @@ class RestTimerController {
   /// When [retireOutgoingWebPush] is true, the outgoing session
   /// still authorizes this browser, so the scheduled Web Push is cancelled
   /// and this browser's stored subscription is removed. Session restore and
-  /// refresh pass false and leave the incoming session's push alone. Used by
-  /// sign-out and non-guest profile transitions before revoking the outgoing
-  /// session or switching profiles.
+  /// refresh pass false and restore pending local alerts if adoption fails
+  /// while the outgoing profile still owns the timer.
   Future<T> suspendForProfileTransition<T>({
     required bool retireOutgoingWebPush,
     required bool Function() stillCurrent,
@@ -275,6 +275,8 @@ class RestTimerController {
     if (!_ref.mounted) return action();
     final store = _ref.read(_timerPersistenceProvider);
     final release = store.holdRestTimerDuringTransition();
+    final generation = store.generation;
+    var completed = false;
     try {
       await _dismissPublished(
         store,
@@ -283,9 +285,31 @@ class RestTimerController {
         ignoreErrors: true,
         stillOwned: () => _owns(store) && stillCurrent(),
       );
-      return await action();
+      final result = await action();
+      completed = true;
+      return result;
     } finally {
       release();
+      if (!completed && !retireOutgoingWebPush) {
+        await _restoreLocalAlerts(store, generation);
+      }
+    }
+  }
+
+  Future<void> _restoreLocalAlerts(
+    _TimerPersistence store,
+    Object generation,
+  ) async {
+    if (!_canPublish(store, generation)) return;
+    try {
+      final timer = await store.read();
+      if (timer != null &&
+          _canPublish(store, generation) &&
+          timer.endsAt.isAfter(_ref.read(restTimerNowProvider)())) {
+        await _project(timer, store, generation, scheduleWebPush: false);
+      }
+    } catch (_) {
+      // Preserve the adoption error if an alert adapter also fails.
     }
   }
 

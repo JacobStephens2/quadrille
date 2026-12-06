@@ -786,6 +786,15 @@ void main() {
     'a refresh superseded during profile persistence keeps the active profile on disk',
     () async {
       final auth = container.read(authControllerProvider.notifier);
+      await container
+          .read(restTimerControllerProvider)
+          .start(
+            duration: const Duration(seconds: 90),
+            label: 'Account A Lift',
+          );
+      final original = notifications.slot;
+      final snapshot = watch.snapshot!;
+      expect(original?.body, 'Next: Account A Lift');
       final gate = profiles.writing = PendingCall();
       activeSessionId = 'b';
       final obsolete = expectLater(
@@ -802,6 +811,10 @@ void main() {
 
       expect(container.read(currentProfileProvider), userProfileName('a'));
       expect(profiles.profile, userProfileName('a'));
+      expect(notifications.slot, original);
+      expect(watch.snapshot?.exerciseName, snapshot.exerciseName);
+      expect(watch.snapshot?.restEndsAtMillis, snapshot.restEndsAtMillis);
+      expect(push.scheduled, hasLength(1));
     },
   );
 
