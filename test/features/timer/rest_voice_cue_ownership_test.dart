@@ -107,6 +107,7 @@ class _Push implements WebPushService {
   @override
   Future<void> scheduleRest({
     required String endpoint,
+    required String accountId,
     required DateTime endsAt,
     required String title,
     required String body,

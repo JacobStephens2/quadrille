@@ -626,16 +626,29 @@ void main() {
     expect(await sync.downloadNow(), isFalse);
   });
 
-  test('unverified and mismatched refreshed accounts cannot sync', () async {
-    for (final account in [user('a', verified: false), user('b')]) {
-      authRequest = (_) async => response({'user': account});
-      await container.read(authControllerProvider.notifier).refresh();
-      await expectLater(sync.uploadNow(), throwsA(isA<AuthException>()));
-      await expectLater(sync.downloadNow(), throwsA(isA<AuthException>()));
-      await sync.onSignIn();
-    }
+  test('an unverified refreshed account cannot sync', () async {
+    authRequest = (_) async => response({'user': user('a', verified: false)});
+    await container.read(authControllerProvider.notifier).refresh();
+
+    await expectLater(sync.uploadNow(), throwsA(isA<AuthException>()));
+    await expectLater(sync.downloadNow(), throwsA(isA<AuthException>()));
+    await sync.onSignIn();
     expect(requests, isEmpty);
   });
+
+  test(
+    'refresh enables sync after adopting the verified account profile',
+    () async {
+      tokens.token = 'token-b';
+      authRequest = (_) async => response({'user': user('b')});
+      await container.read(authControllerProvider.notifier).refresh();
+
+      expect(container.read(currentProfileProvider), userProfileName('b'));
+      expect(await sync.downloadNow(), isFalse);
+      expect(requests.single.headers['X-Quadrille-Expected-Account'], 'b');
+      expect(requests.single.headers['Authorization'], 'Bearer token-b');
+    },
+  );
 
   test('a late superseded login cannot replace the latest owner', () async {
     final entered = Completer<void>();

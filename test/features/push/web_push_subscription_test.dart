@@ -64,6 +64,7 @@ void main() {
 
       Future<void> schedule() => client.scheduleRest(
         endpoint: _api,
+        accountId: 'account-a',
         endsAt: DateTime.utc(2026, 11, 22, 12),
         title: 'Rest complete',
         body: 'Next: Bench',
@@ -164,6 +165,7 @@ void main() {
 
       final pending = client.scheduleRest(
         endpoint: _api,
+        accountId: 'account-a',
         endsAt: DateTime.utc(2026, 11, 22, 12),
         title: 'Rest complete',
         body: 'Next: Bench',
@@ -176,6 +178,7 @@ void main() {
       methods.clear();
       await client.scheduleRest(
         endpoint: _api,
+        accountId: 'account-a',
         endsAt: DateTime.utc(2026, 11, 22, 12, 1),
         title: 'Rest complete',
         body: 'Next: Row',

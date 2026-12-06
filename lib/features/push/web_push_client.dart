@@ -31,17 +31,16 @@ abstract class BrowserPushPort {
 
 /// Registers, schedules, and removes Web Push for one browser.
 ///
-/// Subscribed state means the signed-in account has this browser's
-/// subscription stored. Sign-out clears that state and deletes only that
-/// stored endpoint, so the next account's [scheduleRest] registers the same
-/// browser again.
+/// Reuses a registration only for the account that stored this browser's
+/// subscription. Sign-out clears the cache and deletes the stored endpoint
+/// for the outgoing account.
 class WebPushSubscriptionClient implements WebPushService {
   WebPushSubscriptionClient({required this._browser, http.Client? httpClient})
     : _http = httpClient ?? http.Client();
 
   final BrowserPushPort _browser;
   final http.Client _http;
-  bool _subscribed = false;
+  String? _subscribedAccountId;
   String? _storedEndpoint;
 
   /// Bumped by [removeSubscription] so an in-flight subscribe cannot mark this
@@ -56,6 +55,7 @@ class WebPushSubscriptionClient implements WebPushService {
   @override
   Future<void> scheduleRest({
     required String endpoint,
+    required String accountId,
     required DateTime endsAt,
     required String title,
     required String body,
@@ -63,8 +63,8 @@ class WebPushSubscriptionClient implements WebPushService {
   }) async {
     try {
       if (stillOwned != null && !stillOwned()) return;
-      await _ensureSubscribed(endpoint, stillOwned: stillOwned);
-      if (!_subscribed) return;
+      await _ensureSubscribed(endpoint, accountId, stillOwned: stillOwned);
+      if (_subscribedAccountId != accountId) return;
       if (stillOwned != null && !stillOwned()) return;
       await _http.post(
         _u(endpoint, '/push/schedule'),
@@ -90,7 +90,7 @@ class WebPushSubscriptionClient implements WebPushService {
   @override
   Future<void> removeSubscription({required String endpoint}) async {
     _registrationEpoch++;
-    _subscribed = false;
+    _subscribedAccountId = null;
     final endpoints = <String>{};
     final remembered = _storedEndpoint;
     _storedEndpoint = null;
@@ -107,13 +107,15 @@ class WebPushSubscriptionClient implements WebPushService {
   }
 
   Future<void> _ensureSubscribed(
-    String endpoint, {
+    String endpoint,
+    String accountId, {
     bool Function()? stillOwned,
   }) async {
     final epoch = _registrationEpoch;
     bool isOwned() => stillOwned?.call() ?? true;
     bool current() => epoch == _registrationEpoch && isOwned();
-    if (_subscribed || !isOwned()) return;
+    if (_subscribedAccountId == accountId || !isOwned()) return;
+    _subscribedAccountId = null;
     if (!_browser.notificationsGranted) return;
 
     final keyResp = await _http.get(_u(endpoint, '/push/key'));
@@ -142,9 +144,9 @@ class WebPushSubscriptionClient implements WebPushService {
         'ticket': ticket,
       }),
     );
-    if (!current()) return;
-    _subscribed = resp.statusCode == 200;
-    if (_subscribed) _storedEndpoint = sub.endpoint;
+    if (!current() || resp.statusCode != 200) return;
+    _subscribedAccountId = accountId;
+    _storedEndpoint = sub.endpoint;
   }
 
   Future<void> _delete(String endpoint, String pushEndpoint) async {

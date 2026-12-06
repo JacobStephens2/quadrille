@@ -152,8 +152,9 @@ class RestTimerController {
   Future<void> _project(
     ActiveTimer timer,
     _TimerPersistence store,
-    Object generation,
-  ) async {
+    Object generation, {
+    bool scheduleWebPush = true,
+  }) async {
     if (!_canPublish(store, generation)) return;
     final scheduled = await _scheduleNotification(
       timer,
@@ -185,7 +186,7 @@ class RestTimerController {
       }
       return;
     }
-    await _scheduleWebPush(timer, store, generation);
+    if (scheduleWebPush) await _scheduleWebPush(timer, store, generation);
   }
 
   Future<bool> _scheduleNotification(
@@ -260,29 +261,55 @@ class RestTimerController {
   /// Retires the active Rest timer write generation for the current Local
   /// profile, holds new writes while [action] runs, and dismisses published
   /// alerts without deleting saved rows or waiting on pending queued
-  /// commands. When [retireOutgoingWebPush] is true, the outgoing session
+  /// commands. [stillCurrent] guards cleanup against a newer auth transition.
+  /// When [retireOutgoingWebPush] is true, the outgoing session
   /// still authorizes this browser, so the scheduled Web Push is cancelled
-  /// and this browser's stored subscription is removed. Session restore
-  /// passes false and leaves the incoming session's push alone. Used by
-  /// sign-out and non-guest profile transitions before revoking the outgoing
-  /// session or switching profiles.
+  /// and this browser's stored subscription is removed. Session restore and
+  /// refresh pass false and restore pending local alerts if adoption fails
+  /// while the outgoing profile still owns the timer.
   Future<T> suspendForProfileTransition<T>({
     required bool retireOutgoingWebPush,
+    required bool Function() stillCurrent,
     required Future<T> Function() action,
   }) async {
     if (!_ref.mounted) return action();
     final store = _ref.read(_timerPersistenceProvider);
     final release = store.holdRestTimerDuringTransition();
+    final generation = store.generation;
+    var completed = false;
     try {
       await _dismissPublished(
         store,
         cancelWebPush: retireOutgoingWebPush,
         removeSubscription: retireOutgoingWebPush,
         ignoreErrors: true,
+        stillOwned: () => _owns(store) && stillCurrent(),
       );
-      return await action();
+      final result = await action();
+      completed = true;
+      return result;
     } finally {
       release();
+      if (!completed && !retireOutgoingWebPush) {
+        await _restoreLocalAlerts(store, generation);
+      }
+    }
+  }
+
+  Future<void> _restoreLocalAlerts(
+    _TimerPersistence store,
+    Object generation,
+  ) async {
+    if (!_canPublish(store, generation)) return;
+    try {
+      final timer = await store.read();
+      if (timer != null &&
+          _canPublish(store, generation) &&
+          timer.endsAt.isAfter(_ref.read(restTimerNowProvider)())) {
+        await _project(timer, store, generation, scheduleWebPush: false);
+      }
+    } catch (_) {
+      // Preserve the adoption error if an alert adapter also fails.
     }
   }
 
@@ -316,36 +343,48 @@ class RestTimerController {
     await attempt(_removeWebPushSubscription);
   }
 
-  bool get _canPush =>
+  bool get _hasVerifiedSessionState =>
       _ref.mounted &&
       (_ref.read(authControllerProvider).value?.canSync ?? false);
 
-  /// Schedules a server-sent push (web only, and only for a signed-in, verified
-  /// account — authenticated by the session cookie). No-op otherwise.
+  /// Schedules a server-sent push for the verified account that owns this
+  /// Local profile. On web the session cookie authenticates the request.
   Future<void> _scheduleWebPush(
     ActiveTimer timer,
     _TimerPersistence store,
     Object generation,
   ) async {
-    if (!_canPush || !_canPublish(store, generation)) return;
+    if (!_hasVerifiedSessionState) return;
+    final context = _ref.read(authSyncContextProvider);
+    if (context == null) return;
+
+    bool stillOwned() =>
+        _canPublish(store, generation) &&
+        _ref.read(currentProfileProvider) == context.profileName &&
+        identical(_ref.read(authSyncContextProvider), context);
+
+    if (!stillOwned()) return;
     await _ref
         .read(webPushServiceProvider)
         .scheduleRest(
           endpoint: accountApiBaseUrl,
+          accountId: context.accountId,
           endsAt: timer.endsAt,
           title: 'Rest complete',
           body: _body(timer.label),
-          stillOwned: () => _canPush && _canPublish(store, generation),
+          stillOwned: stillOwned,
         );
   }
 
+  // Explicit account changes clear the validated context before retiring
+  // alerts. The outgoing session still authorizes cleanup at that point.
   Future<void> _cancelWebPush() async {
-    if (!_canPush) return;
+    if (!_hasVerifiedSessionState) return;
     await _ref.read(webPushServiceProvider).cancel(endpoint: accountApiBaseUrl);
   }
 
   Future<void> _removeWebPushSubscription() async {
-    if (!_canPush) return;
+    if (!_hasVerifiedSessionState) return;
     await _ref
         .read(webPushServiceProvider)
         .removeSubscription(endpoint: accountApiBaseUrl);

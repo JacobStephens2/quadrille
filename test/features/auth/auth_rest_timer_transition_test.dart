@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -19,12 +20,16 @@ import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/backup/backup_providers.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/push/push_providers.dart';
+import 'package:quadrille/features/push/web_push_client.dart';
+import 'package:quadrille/features/push/web_push_service.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/watch/watch_providers.dart';
 
 import '../timer/rest_timer_alert_fixture.dart';
 
 class _Audio extends Mock implements AudioPlayer {}
+
+class _Browser extends Mock implements BrowserPushPort {}
 
 class _MemoryTokens extends TokenStore {
   _MemoryTokens({this.token});
@@ -45,12 +50,16 @@ class _MemoryProfiles extends ProfileStore {
   _MemoryProfiles({this.profile});
 
   String? profile;
+  PendingCall? writing;
 
   @override
   Future<String?> read() async => profile;
 
   @override
-  Future<void> write(String profileName) async => profile = profileName;
+  Future<void> write(String profileName) async {
+    await writing?.wait();
+    profile = profileName;
+  }
 }
 
 Map<String, dynamic> _user(String id, {bool verified = true}) => {
@@ -70,6 +79,7 @@ void main() {
   late RecordingNotifications notifications;
   late RecordingWatch watch;
   late RecordingPush push;
+  late WebPushService pushService;
   late _Audio audio;
   late List<String> events;
   late String? activeSessionId;
@@ -95,6 +105,7 @@ void main() {
     notifications = RecordingNotifications();
     watch = RecordingWatch();
     push = RecordingPush();
+    pushService = push;
     audio = _Audio();
     events = [];
     activeSessionId = 'a';
@@ -136,9 +147,12 @@ void main() {
       overrides: [
         tokenStoreProvider.overrideWithValue(tokens),
         profileStoreProvider.overrideWithValue(profiles),
+        restTimerNowProvider.overrideWithValue(
+          () => DateTime.utc(2026, 11, 4, 12),
+        ),
         notificationServiceProvider.overrideWithValue(notifications),
         watchServiceProvider.overrideWithValue(watch),
-        webPushServiceProvider.overrideWithValue(push),
+        webPushServiceProvider.overrideWith((_) => pushService),
         restVoicePlayerProvider.overrideWith(
           (_) => RestVoicePlayer(createPlayer: () => audio),
         ),
@@ -441,6 +455,28 @@ void main() {
     },
   );
 
+  test(
+    'a refresh invalidates a push stalled under the previous auth context',
+    () async {
+      final timer = container.read(restTimerControllerProvider);
+      final gate = push.scheduling = PendingCall();
+      final starting = timer.start(duration: const Duration(seconds: 60));
+      await gate.entered.future;
+
+      try {
+        await container.read(authControllerProvider.notifier).refresh();
+      } finally {
+        push.scheduling = null;
+        gate.completion.complete();
+        await starting;
+      }
+
+      expect(push.scheduled, isEmpty);
+      await timer.adjust(const Duration(seconds: 30));
+      expect(push.scheduled, hasLength(1));
+    },
+  );
+
   for (final isRegister in [false, true]) {
     test(
       'non-guest ${isRegister ? 'register' : 'login'} dismisses outgoing alerts while session authorizes push, skips pending wait, preserves rows, and keeps re-sign-in usable',
@@ -576,6 +612,209 @@ void main() {
         (await timerRow(userProfileName('a')))?.label,
         'Account A Saved Lift',
       );
+    },
+  );
+
+  test(
+    'session refresh switches profiles after dismissing outgoing alerts and before publishing the account',
+    () async {
+      final timer = container.read(restTimerControllerProvider);
+      await timer.start(
+        duration: const Duration(seconds: 90),
+        label: 'Account A Saved Lift',
+      );
+      expect(notifications.slot?.body, 'Next: Account A Saved Lift');
+      final db = databases[userProfileName('a')]!;
+      final generation = db.timerGeneration;
+      container.listen(currentProfileProvider, (_, next) {
+        events.add('profile:$next');
+      });
+      container.listen(authControllerProvider, (_, next) {
+        if (next.value?.user?.id == 'b') events.add('auth:b');
+      });
+
+      activeSessionId = 'b';
+      tokens.token = 'token-b';
+      events.clear();
+      await container.read(authControllerProvider.notifier).refresh();
+
+      expect(events, [
+        'http:/auth/me',
+        'audio.stop',
+        'notifications.cancel',
+        'watch.clear',
+        'profile:${userProfileName('b')}',
+        'auth:b',
+      ]);
+      expect(profiles.profile, userProfileName('b'));
+      expect(db.timerGeneration, isNot(same(generation)));
+      expect(db.acceptsRestTimerWrites, isTrue);
+      expect(notifications.slot, isNull);
+      expect(notifications.profileAtCancel, userProfileName('a'));
+      expect(watch.profileAtClear, userProfileName('a'));
+      expect(push.cancellations, 0);
+      expect(push.removals, 0);
+      expect(
+        (await timerRow(userProfileName('a')))?.label,
+        'Account A Saved Lift',
+      );
+      expect(await timerRow(userProfileName('b')), isNull);
+    },
+  );
+
+  for (final hasSession in [true, false]) {
+    test(
+      'refresh preserves local alerts with ${hasSession ? 'the same profile' : 'no session'}',
+      () async {
+        final timer = container.read(restTimerControllerProvider);
+        await timer.start(
+          duration: const Duration(seconds: 90),
+          label: 'Saved Lift',
+        );
+        final original = await timerRow(userProfileName('a'));
+
+        if (!hasSession) activeSessionId = null;
+        events.clear();
+        await container.read(authControllerProvider.notifier).refresh();
+
+        final state = container.read(authControllerProvider).requireValue;
+        expect(state.isSignedIn, hasSession);
+        expect(state.user?.id, hasSession ? 'a' : null);
+        expect(container.read(currentProfileProvider), userProfileName('a'));
+        expect(events, ['http:/auth/me']);
+        expect(notifications.slot?.body, 'Next: Saved Lift');
+        expect(await timerRow(userProfileName('a')), original);
+      },
+    );
+  }
+
+  test(
+    'a refresh superseded during cleanup cannot adopt its profile or publish its account',
+    () async {
+      final auth = container.read(authControllerProvider.notifier);
+      await container
+          .read(restTimerControllerProvider)
+          .start(
+            duration: const Duration(seconds: 90),
+            label: 'Account A Lift',
+          );
+      final alert = notifications.slot;
+      final clears = watch.clears;
+      expect(alert?.body, 'Next: Account A Lift');
+      final received = <String>[];
+      container.listen(authControllerProvider, (_, next) {
+        final id = next.value?.user?.id;
+        if (id != null) received.add(id);
+      });
+
+      final gate = notifications.cancelling = PendingCall();
+      activeSessionId = 'b';
+      final obsolete = expectLater(
+        auth.refresh(),
+        throwsA(isA<AuthException>()),
+      );
+      await Future.any([gate.entered.future, obsolete]);
+
+      activeSessionId = 'a';
+      final latest = auth.refresh();
+      notifications.cancelling = null;
+      gate.completion.complete();
+      await Future.wait([obsolete, latest]);
+
+      expect(received, isNot(contains('b')));
+      expect(container.read(currentProfileProvider), userProfileName('a'));
+      expect(profiles.profile, userProfileName('a'));
+      expect(container.read(authSyncContextProvider)?.accountId, 'a');
+      expect(notifications.slot, alert);
+      expect(watch.clears, clears);
+    },
+  );
+
+  test('refresh registers this browser for the incoming account', () async {
+    registerFallbackValue(Uint8List(0));
+    final browser = _Browser();
+    when(() => browser.notificationsGranted).thenReturn(true);
+    when(() => browser.subscribe(any())).thenAnswer((_) async {
+      return const BrowserPushSubscription(
+        endpoint: 'https://fcm.googleapis.com/fcm/send/fixture-browser',
+        p256dh: 'fixture-key',
+        auth: 'fixture-auth',
+      );
+    });
+    final registrations = <String?>[];
+    final schedules = <String?>[];
+    final incomingRequests = <String>[];
+    pushService = WebPushSubscriptionClient(
+      browser: browser,
+      httpClient: MockClient((request) async {
+        if (activeSessionId == 'b') {
+          incomingRequests.add('${request.method} ${request.url.path}');
+        }
+        if (request.url.path.endsWith('/push/key')) {
+          return http.Response(
+            '{"key":"AQIDBA==","ticket":"fixture-ticket"}',
+            200,
+          );
+        }
+        if (request.method == 'PUT') registrations.add(activeSessionId);
+        if (request.url.path.endsWith('/push/schedule')) {
+          schedules.add(activeSessionId);
+        }
+        return http.Response('{"ok":true}', 200);
+      }),
+    );
+    container.invalidate(webPushServiceProvider);
+    final timer = container.read(restTimerControllerProvider);
+    await timer.start(duration: const Duration(seconds: 60));
+    expect(registrations, ['a']);
+
+    activeSessionId = 'b';
+    tokens.token = 'token-b';
+    await container.read(authControllerProvider.notifier).refresh();
+    await timer.start(duration: const Duration(seconds: 60));
+
+    expect(schedules, ['a', 'b']);
+    expect(registrations, ['a', 'b']);
+    expect(incomingRequests, [
+      'GET /api/push/key',
+      'PUT /api/push/subscription',
+      'POST /api/push/schedule',
+    ]);
+  });
+
+  test(
+    'a refresh superseded during profile persistence keeps the active profile on disk',
+    () async {
+      final auth = container.read(authControllerProvider.notifier);
+      await container
+          .read(restTimerControllerProvider)
+          .start(
+            duration: const Duration(seconds: 90),
+            label: 'Account A Lift',
+          );
+      final original = notifications.slot;
+      final snapshot = watch.snapshot!;
+      expect(original?.body, 'Next: Account A Lift');
+      final gate = profiles.writing = PendingCall();
+      activeSessionId = 'b';
+      final obsolete = expectLater(
+        auth.refresh(),
+        throwsA(isA<AuthException>()),
+      );
+      await Future.any([gate.entered.future, obsolete]);
+
+      activeSessionId = 'a';
+      final latest = auth.refresh();
+      profiles.writing = null;
+      gate.completion.complete();
+      await Future.wait([obsolete, latest]);
+
+      expect(container.read(currentProfileProvider), userProfileName('a'));
+      expect(profiles.profile, userProfileName('a'));
+      expect(notifications.slot, original);
+      expect(watch.snapshot?.exerciseName, snapshot.exerciseName);
+      expect(watch.snapshot?.restEndsAtMillis, snapshot.restEndsAtMillis);
+      expect(push.scheduled, hasLength(1));
     },
   );
 

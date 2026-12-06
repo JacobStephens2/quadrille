@@ -60,8 +60,8 @@ class AuthSyncContext {
   final Object generation;
 }
 
-/// Separate from UI auth state: the old account can still be rendered while a
-/// transition is pending, but it is no longer eligible to submit sync work.
+/// The validated session for account sync and Rest timer Web Push. During a
+/// transition, the UI can still show the previous account.
 final authSyncContextProvider = Provider<AuthSyncContext?>((ref) {
   ref.watch(authControllerProvider);
   return ref.read(authControllerProvider.notifier)._syncContext;
@@ -86,23 +86,29 @@ class AuthController extends AsyncNotifier<AuthState> {
     return _transition;
   }
 
+  bool _isCurrent(Object transition) =>
+      ref.mounted && identical(transition, _transition);
+
   void _check(Object transition) {
-    if (!ref.mounted || !identical(transition, _transition)) {
+    if (!_isCurrent(transition)) {
       throw const AuthException('Account changed. Please try again.');
     }
   }
 
-  void _publish(Object transition, AuthUser user, String? bearer) {
+  AuthState _publishSession(Object transition, AuthSession? session) {
     _check(transition);
+    if (session == null) return AuthState.localOnly;
+    final user = session.user;
     final profile = userProfileName(user.id);
     if (user.emailVerified && ref.read(currentProfileProvider) == profile) {
       _syncContext = AuthSyncContext(
         accountId: user.id,
         profileName: profile,
-        bearer: kIsWeb ? null : bearer,
+        bearer: kIsWeb ? null : session.token,
         generation: transition,
       );
     }
+    return AuthState(status: AuthStatus.signedIn, user: user);
   }
 
   // Persistent credential/profile writes cannot overtake one another. Network
@@ -128,26 +134,8 @@ class AuthController extends AsyncNotifier<AuthState> {
       _syncContext = null;
     });
     try {
-      final token = await _tokens.read();
-      _check(transition);
-      final user = await _api.me(bearer: token);
-      _check(transition);
-      if (user != null) {
-        // Reopen this account's DB (esp. on web, where we don't persist the
-        // profile pointer and the launch default is the guest profile).
-        final profile = userProfileName(user.id);
-        await _serializeAdoption(transition, () async {
-          if (ref.read(currentProfileProvider) != profile) {
-            await _withOutgoingRestTimerRetired(
-              transition,
-              retireOutgoingWebPush: false,
-              action: () => _switchProfile(transition, profile),
-            );
-          }
-        });
-        _publish(transition, user, token);
-        return AuthState(status: AuthStatus.signedIn, user: user);
-      }
+      final session = await _restoreSession(transition);
+      if (session != null) return _publishSession(transition, session);
     } catch (_) {
       // Offline / server down — fall back to local-only; retry on next action.
     }
@@ -156,6 +144,27 @@ class AuthController extends AsyncNotifier<AuthState> {
       return state.value ?? AuthState.localOnly;
     }
     return AuthState.localOnly;
+  }
+
+  Future<AuthSession?> _restoreSession(Object transition) async {
+    final token = await _tokens.read();
+    _check(transition);
+    final user = await _api.me(bearer: token);
+    _check(transition);
+    if (user == null) return null;
+
+    final profile = userProfileName(user.id);
+    await _serializeAdoption(transition, () async {
+      if (ref.read(currentProfileProvider) == profile) return;
+      // The validated session authorizes the incoming account. Dismiss only
+      // the outgoing profile's local alerts before switching.
+      await _withOutgoingRestTimerRetired(
+        transition,
+        retireOutgoingWebPush: false,
+        action: () => _switchProfile(transition, profile),
+      );
+    });
+    return AuthSession(user: user, token: token);
   }
 
   Future<void> register(String email, String password) => _authenticate(
@@ -219,16 +228,21 @@ class AuthController extends AsyncNotifier<AuthState> {
       _check(transition);
     }
     await _switchProfile(transition, profile);
-    _check(transition);
-    _publish(transition, session.user, session.token);
-    state = AsyncData(
-      AuthState(status: AuthStatus.signedIn, user: session.user),
-    );
+    state = AsyncData(_publishSession(transition, session));
   }
 
   Future<void> _switchProfile(Object transition, String name) async {
-    await ref.read(profileStoreProvider).write(name);
-    _check(transition);
+    final store = ref.read(profileStoreProvider);
+    final previous = ref.read(currentProfileProvider);
+    await store.write(name);
+    try {
+      _check(transition);
+    } on AuthException {
+      // The newer adoption is still queued. Leave the persisted pointer on
+      // the active profile, even if the next session keeps that profile.
+      await store.write(previous);
+      rethrow;
+    }
     ref.read(currentProfileProvider.notifier).set(name);
   }
 
@@ -240,6 +254,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       .read(restTimerControllerProvider)
       .suspendForProfileTransition(
         retireOutgoingWebPush: retireOutgoingWebPush,
+        stillCurrent: () => _isCurrent(transition),
         action: () async {
           _check(transition);
           return action();
@@ -273,16 +288,8 @@ class AuthController extends AsyncNotifier<AuthState> {
   /// Re-checks the session (e.g. after verifying email in another tab).
   Future<void> refresh() async {
     final transition = _begin();
-    final token = await _tokens.read();
-    _check(transition);
-    final user = await _api.me(bearer: token);
-    _check(transition);
-    if (user != null) _publish(transition, user, token);
-    state = AsyncData(
-      user == null
-          ? AuthState.localOnly
-          : AuthState(status: AuthStatus.signedIn, user: user),
-    );
+    final session = await _restoreSession(transition);
+    state = AsyncData(_publishSession(transition, session));
   }
 
   Future<void> resendVerification() async {
