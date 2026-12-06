@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -19,12 +20,16 @@ import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/backup/backup_providers.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/push/push_providers.dart';
+import 'package:quadrille/features/push/web_push_client.dart';
+import 'package:quadrille/features/push/web_push_service.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/watch/watch_providers.dart';
 
 import '../timer/rest_timer_alert_fixture.dart';
 
 class _Audio extends Mock implements AudioPlayer {}
+
+class _Browser extends Mock implements BrowserPushPort {}
 
 class _MemoryTokens extends TokenStore {
   _MemoryTokens({this.token});
@@ -74,6 +79,7 @@ void main() {
   late RecordingNotifications notifications;
   late RecordingWatch watch;
   late RecordingPush push;
+  late WebPushService pushService;
   late _Audio audio;
   late List<String> events;
   late String? activeSessionId;
@@ -99,6 +105,7 @@ void main() {
     notifications = RecordingNotifications();
     watch = RecordingWatch();
     push = RecordingPush();
+    pushService = push;
     audio = _Audio();
     events = [];
     activeSessionId = 'a';
@@ -145,7 +152,7 @@ void main() {
         ),
         notificationServiceProvider.overrideWithValue(notifications),
         watchServiceProvider.overrideWithValue(watch),
-        webPushServiceProvider.overrideWithValue(push),
+        webPushServiceProvider.overrideWith((_) => pushService),
         restVoicePlayerProvider.overrideWith(
           (_) => RestVoicePlayer(createPlayer: () => audio),
         ),
@@ -685,6 +692,15 @@ void main() {
     'a refresh superseded during cleanup cannot adopt its profile or publish its account',
     () async {
       final auth = container.read(authControllerProvider.notifier);
+      await container
+          .read(restTimerControllerProvider)
+          .start(
+            duration: const Duration(seconds: 90),
+            label: 'Account A Lift',
+          );
+      final alert = notifications.slot;
+      final clears = watch.clears;
+      expect(alert?.body, 'Next: Account A Lift');
       final received = <String>[];
       container.listen(authControllerProvider, (_, next) {
         final id = next.value?.user?.id;
@@ -709,8 +725,62 @@ void main() {
       expect(container.read(currentProfileProvider), userProfileName('a'));
       expect(profiles.profile, userProfileName('a'));
       expect(container.read(authSyncContextProvider)?.accountId, 'a');
+      expect(notifications.slot, alert);
+      expect(watch.clears, clears);
     },
   );
+
+  test('refresh registers this browser for the incoming account', () async {
+    registerFallbackValue(Uint8List(0));
+    final browser = _Browser();
+    when(() => browser.notificationsGranted).thenReturn(true);
+    when(() => browser.subscribe(any())).thenAnswer((_) async {
+      return const BrowserPushSubscription(
+        endpoint: 'https://fcm.googleapis.com/fcm/send/fixture-browser',
+        p256dh: 'fixture-key',
+        auth: 'fixture-auth',
+      );
+    });
+    final registrations = <String?>[];
+    final schedules = <String?>[];
+    final incomingRequests = <String>[];
+    pushService = WebPushSubscriptionClient(
+      browser: browser,
+      httpClient: MockClient((request) async {
+        if (activeSessionId == 'b') {
+          incomingRequests.add('${request.method} ${request.url.path}');
+        }
+        if (request.url.path.endsWith('/push/key')) {
+          return http.Response(
+            '{"key":"AQIDBA==","ticket":"fixture-ticket"}',
+            200,
+          );
+        }
+        if (request.method == 'PUT') registrations.add(activeSessionId);
+        if (request.url.path.endsWith('/push/schedule')) {
+          schedules.add(activeSessionId);
+        }
+        return http.Response('{"ok":true}', 200);
+      }),
+    );
+    container.invalidate(webPushServiceProvider);
+    final timer = container.read(restTimerControllerProvider);
+    await timer.start(duration: const Duration(seconds: 60));
+    expect(registrations, ['a']);
+
+    activeSessionId = 'b';
+    tokens.token = 'token-b';
+    await container.read(authControllerProvider.notifier).refresh();
+    await timer.start(duration: const Duration(seconds: 60));
+
+    expect(schedules, ['a', 'b']);
+    expect(registrations, ['a', 'b']);
+    expect(incomingRequests, [
+      'GET /api/push/key',
+      'PUT /api/push/subscription',
+      'POST /api/push/schedule',
+    ]);
+  });
 
   test(
     'a refresh superseded during profile persistence keeps the active profile on disk',

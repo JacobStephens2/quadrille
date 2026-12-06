@@ -260,7 +260,8 @@ class RestTimerController {
   /// Retires the active Rest timer write generation for the current Local
   /// profile, holds new writes while [action] runs, and dismisses published
   /// alerts without deleting saved rows or waiting on pending queued
-  /// commands. When [retireOutgoingWebPush] is true, the outgoing session
+  /// commands. [stillCurrent] guards cleanup against a newer auth transition.
+  /// When [retireOutgoingWebPush] is true, the outgoing session
   /// still authorizes this browser, so the scheduled Web Push is cancelled
   /// and this browser's stored subscription is removed. Session restore and
   /// refresh pass false and leave the incoming session's push alone. Used by
@@ -268,6 +269,7 @@ class RestTimerController {
   /// session or switching profiles.
   Future<T> suspendForProfileTransition<T>({
     required bool retireOutgoingWebPush,
+    required bool Function() stillCurrent,
     required Future<T> Function() action,
   }) async {
     if (!_ref.mounted) return action();
@@ -279,6 +281,7 @@ class RestTimerController {
         cancelWebPush: retireOutgoingWebPush,
         removeSubscription: retireOutgoingWebPush,
         ignoreErrors: true,
+        stillOwned: () => _owns(store) && stillCurrent(),
       );
       return await action();
     } finally {
@@ -316,9 +319,7 @@ class RestTimerController {
     await attempt(_removeWebPushSubscription);
   }
 
-  // Explicit account changes clear the validated context before retiring
-  // alerts. The outgoing session still authorizes cleanup at that point.
-  bool get _canCleanUpWebPush =>
+  bool get _hasVerifiedSessionState =>
       _ref.mounted &&
       (_ref.read(authControllerProvider).value?.canSync ?? false);
 
@@ -329,7 +330,7 @@ class RestTimerController {
     _TimerPersistence store,
     Object generation,
   ) async {
-    if (!_ref.mounted) return;
+    if (!_hasVerifiedSessionState) return;
     final context = _ref.read(authSyncContextProvider);
     if (context == null) return;
 
@@ -343,6 +344,7 @@ class RestTimerController {
         .read(webPushServiceProvider)
         .scheduleRest(
           endpoint: accountApiBaseUrl,
+          accountId: context.accountId,
           endsAt: timer.endsAt,
           title: 'Rest complete',
           body: _body(timer.label),
@@ -350,13 +352,15 @@ class RestTimerController {
         );
   }
 
+  // Explicit account changes clear the validated context before retiring
+  // alerts. The outgoing session still authorizes cleanup at that point.
   Future<void> _cancelWebPush() async {
-    if (!_canCleanUpWebPush) return;
+    if (!_hasVerifiedSessionState) return;
     await _ref.read(webPushServiceProvider).cancel(endpoint: accountApiBaseUrl);
   }
 
   Future<void> _removeWebPushSubscription() async {
-    if (!_canCleanUpWebPush) return;
+    if (!_hasVerifiedSessionState) return;
     await _ref
         .read(webPushServiceProvider)
         .removeSubscription(endpoint: accountApiBaseUrl);

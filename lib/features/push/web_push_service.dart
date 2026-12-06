@@ -9,7 +9,8 @@ export 'web_push_service_stub.dart'
 /// Authenticates with the account session cookie (same-origin `/api`), so it
 /// works once the user is signed in + verified.
 abstract interface class WebPushService {
-  /// Ensures a push subscription exists, then schedules the rest-complete push.
+  /// Ensures a push subscription exists for [accountId], then schedules the
+  /// rest-complete push. The session cookie authorizes both operations.
   ///
   /// [stillOwned] is checked before subscription work and immediately before
   /// submitting `/push/schedule`. When it returns false, scheduling is skipped
@@ -17,6 +18,7 @@ abstract interface class WebPushService {
   /// account or after dismissal.
   Future<void> scheduleRest({
     required String endpoint,
+    required String accountId,
     required DateTime endsAt,
     required String title,
     required String body,
