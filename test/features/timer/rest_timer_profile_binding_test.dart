@@ -92,8 +92,19 @@ void main() {
         watchServiceProvider.overrideWithValue(watch),
         webPushServiceProvider.overrideWithValue(push),
         authControllerProvider.overrideWith(() => auth),
+        authSyncContextProvider.overrideWithValue(
+          AuthSyncContext(
+            accountId: 'account-a',
+            profileName: userProfileName('account-a'),
+            bearer: null,
+            generation: Object(),
+          ),
+        ),
       ],
     );
+    container
+        .read(currentProfileProvider.notifier)
+        .set(userProfileName('account-a'));
     timer = container.read(restTimerControllerProvider);
     await container.read(authControllerProvider.future);
   });

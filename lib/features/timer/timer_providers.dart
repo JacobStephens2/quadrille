@@ -262,8 +262,8 @@ class RestTimerController {
   /// alerts without deleting saved rows or waiting on pending queued
   /// commands. When [retireOutgoingWebPush] is true, the outgoing session
   /// still authorizes this browser, so the scheduled Web Push is cancelled
-  /// and this browser's stored subscription is removed. Session restore
-  /// passes false and leaves the incoming session's push alone. Used by
+  /// and this browser's stored subscription is removed. Session restore and
+  /// refresh pass false and leave the incoming session's push alone. Used by
   /// sign-out and non-guest profile transitions before revoking the outgoing
   /// session or switching profiles.
   Future<T> suspendForProfileTransition<T>({
@@ -316,18 +316,29 @@ class RestTimerController {
     await attempt(_removeWebPushSubscription);
   }
 
-  bool get _canPush =>
+  // Explicit account changes clear the validated context before retiring
+  // alerts. The outgoing session still authorizes cleanup at that point.
+  bool get _canCleanUpWebPush =>
       _ref.mounted &&
       (_ref.read(authControllerProvider).value?.canSync ?? false);
 
-  /// Schedules a server-sent push (web only, and only for a signed-in, verified
-  /// account — authenticated by the session cookie). No-op otherwise.
+  /// Schedules a server-sent push for the verified account that owns this
+  /// Local profile. On web the session cookie authenticates the request.
   Future<void> _scheduleWebPush(
     ActiveTimer timer,
     _TimerPersistence store,
     Object generation,
   ) async {
-    if (!_canPush || !_canPublish(store, generation)) return;
+    if (!_ref.mounted) return;
+    final context = _ref.read(authSyncContextProvider);
+    if (context == null) return;
+
+    bool stillOwned() =>
+        _canPublish(store, generation) &&
+        _ref.read(currentProfileProvider) == context.profileName &&
+        identical(_ref.read(authSyncContextProvider), context);
+
+    if (!stillOwned()) return;
     await _ref
         .read(webPushServiceProvider)
         .scheduleRest(
@@ -335,17 +346,17 @@ class RestTimerController {
           endsAt: timer.endsAt,
           title: 'Rest complete',
           body: _body(timer.label),
-          stillOwned: () => _canPush && _canPublish(store, generation),
+          stillOwned: stillOwned,
         );
   }
 
   Future<void> _cancelWebPush() async {
-    if (!_canPush) return;
+    if (!_canCleanUpWebPush) return;
     await _ref.read(webPushServiceProvider).cancel(endpoint: accountApiBaseUrl);
   }
 
   Future<void> _removeWebPushSubscription() async {
-    if (!_canPush) return;
+    if (!_canCleanUpWebPush) return;
     await _ref
         .read(webPushServiceProvider)
         .removeSubscription(endpoint: accountApiBaseUrl);

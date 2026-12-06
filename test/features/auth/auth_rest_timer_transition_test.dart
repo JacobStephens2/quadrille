@@ -45,12 +45,16 @@ class _MemoryProfiles extends ProfileStore {
   _MemoryProfiles({this.profile});
 
   String? profile;
+  PendingCall? writing;
 
   @override
   Future<String?> read() async => profile;
 
   @override
-  Future<void> write(String profileName) async => profile = profileName;
+  Future<void> write(String profileName) async {
+    await writing?.wait();
+    profile = profileName;
+  }
 }
 
 Map<String, dynamic> _user(String id, {bool verified = true}) => {
@@ -136,6 +140,9 @@ void main() {
       overrides: [
         tokenStoreProvider.overrideWithValue(tokens),
         profileStoreProvider.overrideWithValue(profiles),
+        restTimerNowProvider.overrideWithValue(
+          () => DateTime.utc(2026, 11, 4, 12),
+        ),
         notificationServiceProvider.overrideWithValue(notifications),
         watchServiceProvider.overrideWithValue(watch),
         webPushServiceProvider.overrideWithValue(push),
@@ -441,6 +448,28 @@ void main() {
     },
   );
 
+  test(
+    'a refresh invalidates a push stalled under the previous auth context',
+    () async {
+      final timer = container.read(restTimerControllerProvider);
+      final gate = push.scheduling = PendingCall();
+      final starting = timer.start(duration: const Duration(seconds: 60));
+      await gate.entered.future;
+
+      try {
+        await container.read(authControllerProvider.notifier).refresh();
+      } finally {
+        push.scheduling = null;
+        gate.completion.complete();
+        await starting;
+      }
+
+      expect(push.scheduled, isEmpty);
+      await timer.adjust(const Duration(seconds: 30));
+      expect(push.scheduled, hasLength(1));
+    },
+  );
+
   for (final isRegister in [false, true]) {
     test(
       'non-guest ${isRegister ? 'register' : 'login'} dismisses outgoing alerts while session authorizes push, skips pending wait, preserves rows, and keeps re-sign-in usable',
@@ -576,6 +605,133 @@ void main() {
         (await timerRow(userProfileName('a')))?.label,
         'Account A Saved Lift',
       );
+    },
+  );
+
+  test(
+    'session refresh switches profiles after dismissing outgoing alerts and before publishing the account',
+    () async {
+      final timer = container.read(restTimerControllerProvider);
+      await timer.start(
+        duration: const Duration(seconds: 90),
+        label: 'Account A Saved Lift',
+      );
+      expect(notifications.slot?.body, 'Next: Account A Saved Lift');
+      final db = databases[userProfileName('a')]!;
+      final generation = db.timerGeneration;
+      container.listen(currentProfileProvider, (_, next) {
+        events.add('profile:$next');
+      });
+      container.listen(authControllerProvider, (_, next) {
+        if (next.value?.user?.id == 'b') events.add('auth:b');
+      });
+
+      activeSessionId = 'b';
+      tokens.token = 'token-b';
+      events.clear();
+      await container.read(authControllerProvider.notifier).refresh();
+
+      expect(events, [
+        'http:/auth/me',
+        'audio.stop',
+        'notifications.cancel',
+        'watch.clear',
+        'profile:${userProfileName('b')}',
+        'auth:b',
+      ]);
+      expect(profiles.profile, userProfileName('b'));
+      expect(db.timerGeneration, isNot(same(generation)));
+      expect(db.acceptsRestTimerWrites, isTrue);
+      expect(notifications.slot, isNull);
+      expect(notifications.profileAtCancel, userProfileName('a'));
+      expect(watch.profileAtClear, userProfileName('a'));
+      expect(push.cancellations, 0);
+      expect(push.removals, 0);
+      expect(
+        (await timerRow(userProfileName('a')))?.label,
+        'Account A Saved Lift',
+      );
+      expect(await timerRow(userProfileName('b')), isNull);
+    },
+  );
+
+  for (final hasSession in [true, false]) {
+    test(
+      'refresh preserves local alerts with ${hasSession ? 'the same profile' : 'no session'}',
+      () async {
+        final timer = container.read(restTimerControllerProvider);
+        await timer.start(
+          duration: const Duration(seconds: 90),
+          label: 'Saved Lift',
+        );
+        final original = await timerRow(userProfileName('a'));
+
+        if (!hasSession) activeSessionId = null;
+        events.clear();
+        await container.read(authControllerProvider.notifier).refresh();
+
+        final state = container.read(authControllerProvider).requireValue;
+        expect(state.isSignedIn, hasSession);
+        expect(state.user?.id, hasSession ? 'a' : null);
+        expect(container.read(currentProfileProvider), userProfileName('a'));
+        expect(events, ['http:/auth/me']);
+        expect(notifications.slot?.body, 'Next: Saved Lift');
+        expect(await timerRow(userProfileName('a')), original);
+      },
+    );
+  }
+
+  test(
+    'a refresh superseded during cleanup cannot adopt its profile or publish its account',
+    () async {
+      final auth = container.read(authControllerProvider.notifier);
+      final received = <String>[];
+      container.listen(authControllerProvider, (_, next) {
+        final id = next.value?.user?.id;
+        if (id != null) received.add(id);
+      });
+
+      final gate = notifications.cancelling = PendingCall();
+      activeSessionId = 'b';
+      final obsolete = expectLater(
+        auth.refresh(),
+        throwsA(isA<AuthException>()),
+      );
+      await Future.any([gate.entered.future, obsolete]);
+
+      activeSessionId = 'a';
+      final latest = auth.refresh();
+      notifications.cancelling = null;
+      gate.completion.complete();
+      await Future.wait([obsolete, latest]);
+
+      expect(received, isNot(contains('b')));
+      expect(container.read(currentProfileProvider), userProfileName('a'));
+      expect(profiles.profile, userProfileName('a'));
+      expect(container.read(authSyncContextProvider)?.accountId, 'a');
+    },
+  );
+
+  test(
+    'a refresh superseded during profile persistence keeps the active profile on disk',
+    () async {
+      final auth = container.read(authControllerProvider.notifier);
+      final gate = profiles.writing = PendingCall();
+      activeSessionId = 'b';
+      final obsolete = expectLater(
+        auth.refresh(),
+        throwsA(isA<AuthException>()),
+      );
+      await Future.any([gate.entered.future, obsolete]);
+
+      activeSessionId = 'a';
+      final latest = auth.refresh();
+      profiles.writing = null;
+      gate.completion.complete();
+      await Future.wait([obsolete, latest]);
+
+      expect(container.read(currentProfileProvider), userProfileName('a'));
+      expect(profiles.profile, userProfileName('a'));
     },
   );
 

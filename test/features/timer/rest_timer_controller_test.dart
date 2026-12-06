@@ -238,11 +238,29 @@ void main() {
         watchServiceProvider.overrideWithValue(watch),
         webPushServiceProvider.overrideWithValue(push),
         authControllerProvider.overrideWith(() => auth),
+        authSyncContextProvider.overrideWith((ref) {
+          final state = ref.watch(authControllerProvider).value;
+          final user = state?.user;
+          if (state?.isSignedIn != true ||
+              user == null ||
+              !user.emailVerified) {
+            return null;
+          }
+          return AuthSyncContext(
+            accountId: user.id,
+            profileName: userProfileName(user.id),
+            bearer: null,
+            generation: Object(),
+          );
+        }),
         restVoicePlayerProvider.overrideWith(
           (_) => RestVoicePlayer(createPlayer: () => audio),
         ),
       ],
     );
+    container
+        .read(currentProfileProvider.notifier)
+        .set(userProfileName('user'));
     timer = container.read(restTimerControllerProvider);
     container.listen(activeTimerProvider, (_, _) {});
     await container.read(authControllerProvider.future);
@@ -686,6 +704,46 @@ void main() {
       expect(await saved(), original);
       expect(notifications.scheduled, hasLength(1));
       expect(watch.snapshots, hasLength(1));
+    },
+  );
+
+  test(
+    'push scheduling requires the verified account profile to be active',
+    () async {
+      auth.change(_verifiedAccount);
+      container.read(currentProfileProvider.notifier).set(localProfileName);
+
+      await timer.start(duration: const Duration(seconds: 60));
+
+      expect(notifications.scheduled, hasLength(1));
+      expect(push.scheduled, isEmpty);
+    },
+  );
+
+  test(
+    'a pending push rechecks the active profile before submission',
+    () async {
+      auth.change(_verifiedAccount);
+      final pending = push.scheduling = _PendingCall();
+      final starting = timer.start(duration: const Duration(seconds: 60));
+      await pending.entered.future;
+
+      container.read(currentProfileProvider.notifier).set(localProfileName);
+      pending.completion.complete();
+      await starting;
+
+      expect(push.scheduled, isEmpty);
+    },
+  );
+
+  test(
+    'local-only rest timers keep their local alerts without web push',
+    () async {
+      await timer.start(duration: const Duration(seconds: 60));
+
+      expect(notifications.scheduled, hasLength(1));
+      expect(watch.snapshots, hasLength(1));
+      expect(push.scheduled, isEmpty);
     },
   );
 
