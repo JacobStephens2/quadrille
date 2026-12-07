@@ -24,7 +24,33 @@ void main() {
     expect(settings.autoStartTimer, isTrue);
   });
 
-  test('upgrades v5 logged sets to v8 without losing their data', () async {
+  test('resumes a partially applied v9 migration', () async {
+    await db.close();
+    db = QuadrilleDatabase.forTesting(
+      NativeDatabase.memory(
+        setup: (sqlite) {
+          sqlite.execute('''
+            CREATE TABLE template_exercises (
+              id TEXT PRIMARY KEY,
+              uses45_lb_barbell INTEGER
+            );
+            CREATE TABLE session_exercises (id TEXT PRIMARY KEY);
+            PRAGMA user_version = 8;
+          ''');
+        },
+      ),
+    );
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.read<int>('user_version'), 9);
+    final columns =
+        await db.customSelect('PRAGMA table_info(session_exercises)').get();
+    expect(
+      columns.map((column) => column.read<String>('name')),
+      contains('uses45_lb_barbell'),
+    );
+  });
+
+  test('upgrades v5 logged sets without losing their data', () async {
     await db.close();
     db = QuadrilleDatabase.forTesting(
       NativeDatabase.memory(
@@ -58,6 +84,8 @@ void main() {
               9, 'Controlled tempo', 100, 100, 100
             );
             CREATE TABLE app_settings (id TEXT NOT NULL PRIMARY KEY);
+            CREATE TABLE template_exercises (id TEXT NOT NULL PRIMARY KEY);
+            CREATE TABLE session_exercises (id TEXT NOT NULL PRIMARY KEY);
             PRAGMA user_version = 5;
           ''');
         },
@@ -77,7 +105,7 @@ void main() {
     expect(
       (await upgraded.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      8,
+      9,
     );
 
     await upgraded
@@ -112,6 +140,8 @@ void main() {
               id, name, started_at, general_notes, created_at, updated_at
             ) VALUES ('workout', 'Push A', 100, 'Keep this note', 100, 100);
             CREATE TABLE app_settings (id TEXT NOT NULL PRIMARY KEY);
+            CREATE TABLE template_exercises (id TEXT NOT NULL PRIMARY KEY);
+            CREATE TABLE session_exercises (id TEXT NOT NULL PRIMARY KEY);
             PRAGMA user_version = 6;
           ''');
         },
@@ -125,6 +155,71 @@ void main() {
     await reports.recordBusy('Bench', at: DateTime(2026, 11, 2, 17));
     expect((await reports.watchHistory('Bench').first).times.single.hour, 17);
   });
+
+  test(
+    'v8 exercises keep their data and have unknown barbell classification',
+    () async {
+      await db.close();
+      db = QuadrilleDatabase.forTesting(
+        NativeDatabase.memory(
+          setup: (sqlite) {
+            // Freeze the exercise row schema before barbell classification.
+            const columns = '''
+            id TEXT NOT NULL PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            order_label TEXT NOT NULL,
+            sort_index INTEGER NOT NULL,
+            superset_group TEXT,
+            rep_min INTEGER,
+            rep_max INTEGER,
+            duration_min_seconds INTEGER,
+            duration_max_seconds INTEGER,
+            is_unilateral INTEGER NOT NULL DEFAULT 0,
+            load_kind TEXT NOT NULL DEFAULT 'externalWeight',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            deleted_at INTEGER
+          ''';
+            sqlite.execute('''
+            CREATE TABLE template_exercises (
+              $columns,
+              template_id TEXT NOT NULL,
+              exercise_id TEXT,
+              target_sets INTEGER NOT NULL DEFAULT 3,
+              rest_seconds INTEGER NOT NULL DEFAULT 120,
+              notes TEXT
+            );
+            CREATE TABLE session_exercises (
+              $columns,
+              session_id TEXT NOT NULL,
+              source_template_exercise_id TEXT,
+              planned_sets INTEGER NOT NULL DEFAULT 3,
+              planned_rest_seconds INTEGER NOT NULL DEFAULT 120,
+              planned_notes TEXT,
+              session_notes TEXT
+            );
+            INSERT INTO template_exercises (
+              id, template_id, display_name, order_label, sort_index,
+              created_at, updated_at
+            ) VALUES ('rdl', 'legs', 'Romanian Deadlift', '1', 10, 100, 100);
+            INSERT INTO session_exercises (
+              id, session_id, source_template_exercise_id, display_name,
+              order_label, sort_index, created_at, updated_at
+            ) VALUES ('old-rdl', 'prior', 'rdl', 'Romanian Deadlift', '1', 10, 100, 100);
+            PRAGMA user_version = 8;
+          ''');
+          },
+        ),
+      );
+
+      final template = await db.select(db.templateExercises).getSingle();
+      final snapshot = await db.select(db.sessionExercises).getSingle();
+      expect(template.displayName, 'Romanian Deadlift');
+      expect(snapshot.sourceTemplateExerciseId, template.id);
+      expect(template.toJson(), containsPair('uses45LbBarbell', null));
+      expect(snapshot.toJson(), containsPair('uses45LbBarbell', null));
+    },
+  );
 
   test('round-trips a template with an enum-stored load kind', () async {
     final now = DateTime.now();

@@ -173,6 +173,9 @@ class TemplateRepository {
       notes: Value(d.notes),
       isUnilateral: Value(d.isUnilateral),
       loadKind: Value(d.loadKind),
+      uses45LbBarbell: Value(
+        d.loadKind.supports45LbBarbell && d.uses45LbBarbell,
+      ),
       createdAt: isNew ? Value(now) : const Value.absent(),
       updatedAt: Value(now),
     );

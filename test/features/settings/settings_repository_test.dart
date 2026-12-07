@@ -66,6 +66,8 @@ void main() {
         );
         INSERT INTO app_settings (units, default_rest_seconds, auto_start_timer)
           VALUES ('kg', 45, 0);
+        CREATE TABLE template_exercises (id TEXT NOT NULL PRIMARY KEY);
+        CREATE TABLE session_exercises (id TEXT NOT NULL PRIMARY KEY);
         PRAGMA user_version = 7;
       ''');
     }));

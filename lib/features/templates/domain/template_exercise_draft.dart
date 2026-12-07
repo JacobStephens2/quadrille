@@ -16,6 +16,7 @@ class TemplateExerciseDraft {
     this.notes,
     this.isUnilateral = false,
     this.loadKind = LoadKind.externalWeight,
+    this.uses45LbBarbell = false,
   });
 
   final String displayName;
@@ -27,6 +28,7 @@ class TemplateExerciseDraft {
   final String? notes;
   final bool isUnilateral;
   final LoadKind loadKind;
+  final bool uses45LbBarbell;
 
   ExerciseOrder get order => ExerciseOrder.parse(orderLabel);
 

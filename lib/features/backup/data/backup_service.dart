@@ -21,6 +21,7 @@ class BackupService {
 
   static const String formatTag = 'quadrille.backup';
   static const int formatVersion = 2;
+  static const _barbellClassificationField = 'uses45LbBarbell';
 
   final QuadrilleDatabase _db;
 
@@ -209,8 +210,8 @@ class BackupService {
   // ---- sync merge (row-level LWW, no wipe) ----
 
   /// Merges a sync payload into the local DB: each incoming row is applied only
-  /// when it's newer (by max(updatedAt, deletedAt)) than the local row, so
-  /// unsynced local edits survive. Parents before children for FK safety.
+  /// when it's as new as or newer than the local row by max(updatedAt,
+  /// deletedAt). Parents before children for FK safety.
   Future<void> mergeIntoLocal(Map<String, dynamic> payload) async {
     final tables = (payload['tables'] as Map?)?.cast<String, dynamic>() ?? {};
     List<Map<String, dynamic>> list(String key) => (tables[key] as List? ?? const [])
@@ -218,19 +219,58 @@ class BackupService {
         .toList();
 
     await _db.transaction(() async {
+      final templates = _db.templateExercises;
+      final sessions = _db.sessionExercises;
+      // Parent replacements can cascade before we merge their exercise rows.
+      final templateRows = await _preserveBarbellChoices(
+        templates,
+        templates.id,
+        templates.uses45LbBarbell,
+        list('templateExercises'),
+      );
+      final sessionRows = await _preserveBarbellChoices(
+        sessions,
+        sessions.id,
+        sessions.uses45LbBarbell,
+        list('sessionExercises'),
+      );
       await _mergeTable(_db.exercises, list('exercises'), Exercise.fromJson);
       await _mergeTable(_db.workoutTemplates, list('workoutTemplates'),
           WorkoutTemplate.fromJson);
-      await _mergeTable(_db.templateExercises, list('templateExercises'),
-          TemplateExercise.fromJson);
+      await _mergeTable(templates, templateRows, TemplateExercise.fromJson);
       await _mergeTable(
           _db.workoutSessions, list('workoutSessions'), WorkoutSession.fromJson);
-      await _mergeTable(_db.sessionExercises, list('sessionExercises'),
-          SessionExercise.fromJson);
+      await _mergeTable(sessions, sessionRows, SessionExercise.fromJson);
       await _mergeTable(_db.setEntries, list('setEntries'), SetEntry.fromJson);
       await _mergeTable(_db.equipmentBusyReports, list('equipmentBusyReports'),
           EquipmentBusyReport.fromJson);
     });
+  }
+
+  Future<List<Map<String, dynamic>>> _preserveBarbellChoices(
+    TableInfo<Table, Object?> table,
+    GeneratedColumn<String> id,
+    GeneratedColumn<bool> choice,
+    List<Map<String, dynamic>> incoming,
+  ) async {
+    if (incoming.every((row) => row.containsKey(_barbellClassificationField))) {
+      return incoming;
+    }
+    final rows = await (_db.selectOnly(table)
+          ..addColumns([id, choice])
+          ..where(choice.isNotNull()))
+        .get();
+    final localChoices = {
+      for (final row in rows) row.read(id)!: row.read(choice)!,
+    };
+    return [
+      for (final row in incoming)
+        if (!row.containsKey(_barbellClassificationField) &&
+            localChoices.containsKey(row['id']))
+          {...row, _barbellClassificationField: localChoices[row['id']]}
+        else
+          row,
+    ];
   }
 
   Future<void> _mergeTable<T extends Table, D>(

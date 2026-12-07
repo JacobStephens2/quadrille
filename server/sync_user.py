@@ -35,6 +35,7 @@ def merge_payloads(existing: dict | None, incoming: dict) -> dict:
     ex_tables = (existing or {}).get("tables", {})
     in_tables = incoming.get("tables", {})
     merged: dict[str, list] = {}
+    barbell_classification = "uses45LbBarbell"
     for name in set(ex_tables) | set(in_tables):
         by_id: dict[str, dict] = {}
         for row in ex_tables.get(name, []):
@@ -47,6 +48,14 @@ def merge_payloads(existing: dict | None, incoming: dict) -> dict:
                 continue
             current = by_id.get(rid)
             if current is None or _row_timestamp(row) >= _row_timestamp(current):
+                # Older clients omit the classification when uploading exercise edits.
+                if (
+                    name in ("templateExercises", "sessionExercises")
+                    and current is not None
+                    and barbell_classification in current
+                    and barbell_classification not in row
+                ):
+                    row = {**row, barbell_classification: current[barbell_classification]}
                 by_id[rid] = row
         merged[name] = list(by_id.values())
     return {"format": "quadrille.backup", "version": 2, "tables": merged}

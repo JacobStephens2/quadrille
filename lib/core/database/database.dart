@@ -67,7 +67,7 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
   }
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -111,6 +111,17 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
           if (from < 8) {
             await m.addColumn(appSettingsTable, appSettingsTable.voiceCuesEnabled);
           }
+          if (from < 9) {
+            // Drift updates the schema version after onUpgrade returns.
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m, templateExercises, templateExercises.uses45LbBarbell,
+              );
+              await _addColumnIfMissing(
+                m, sessionExercises, sessionExercises.uses45LbBarbell,
+              );
+            });
+          }
         },
         beforeOpen: (details) async {
           // Foreign keys are off by default in SQLite; enable per-connection.
@@ -123,4 +134,16 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
           }
         },
       );
+
+  Future<void> _addColumnIfMissing(
+    Migrator migrator,
+    TableInfo<Table, Object?> table,
+    GeneratedColumn column,
+  ) async {
+    final existing = await customSelect(
+      'SELECT 1 FROM pragma_table_info(?) WHERE name = ?',
+      variables: [Variable(table.actualTableName), Variable(column.$name)],
+    ).getSingleOrNull();
+    if (existing == null) await migrator.addColumn(table, column);
+  }
 }

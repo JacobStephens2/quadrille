@@ -14,7 +14,7 @@ import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
 void main() {
-  Future<String> seedAndExport() async {
+  Future<String> seedAndExport({bool uses45LbBarbell = false}) async {
     final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     final templates = TemplateRepository(db);
     final sessions = SessionRepository(db);
@@ -26,6 +26,7 @@ void main() {
         displayName: 'Bench Press',
         orderLabel: '1',
         repTarget: RepTarget.reps(6, 8),
+        uses45LbBarbell: uses45LbBarbell,
       ),
     );
     final sId = await sessions.startFromTemplate(tId);
@@ -85,6 +86,44 @@ void main() {
     expect(sets.every((set) => set.partials == null), isTrue);
     expect(sets.first.rpe, 9);
   });
+
+  for (final legacy in [false, true]) {
+    test(
+      'backup and sync preserve barbell classification (legacy=$legacy)',
+      () async {
+        final payload =
+            jsonDecode(await seedAndExport(uses45LbBarbell: true))
+                as Map<String, dynamic>;
+        if (legacy) {
+          final tables = payload['tables'] as Map<String, dynamic>;
+          for (final table in ['templateExercises', 'sessionExercises']) {
+            final row = (tables[table] as List).single as Map<String, dynamic>;
+            row.remove('uses45LbBarbell');
+          }
+        }
+        final imported = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+        final synced = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(imported.close);
+        addTearDown(synced.close);
+        final backup = BackupService(imported);
+        await backup.importJson(jsonEncode(payload));
+        // Apply the original rows to exercise the missing-field sync case too.
+        await BackupService(synced).mergeIntoLocal(payload);
+        for (final db in [imported, synced]) {
+          final sessions = SessionRepository(db);
+          final session = (await sessions.watchActiveSession().first)!;
+          final templateRows = await TemplateRepository(
+            db,
+          ).watchExercises(session.templateId!).first;
+          final grid = await sessions.readGrid(session.id);
+          final expected = legacy ? isNull : isTrue;
+          expect(templateRows.single.uses45LbBarbell, expected);
+          expect(grid.single.exercise.uses45LbBarbell, expected);
+          expect(grid.single.sets.first.weight, 135);
+        }
+      },
+    );
+  }
 
   test('sync round-trips RPE and partials', () async {
     final backup = await seedAndExport();

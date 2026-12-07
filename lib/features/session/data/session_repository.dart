@@ -280,6 +280,7 @@ class SessionRepository {
                 plannedNotes: Value(row.notes),
                 isUnilateral: Value(row.isUnilateral),
                 loadKind: Value(row.loadKind),
+                uses45LbBarbell: Value(row.uses45LbBarbell),
                 createdAt: now,
                 updatedAt: now,
               ),
