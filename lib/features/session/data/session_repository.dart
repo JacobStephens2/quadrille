@@ -215,6 +215,23 @@ class SessionRepository {
         .watch();
   }
 
+  /// The last finished workout for Today, with a start-time fallback for
+  /// completed sessions recorded without a completion timestamp.
+  Stream<WorkoutSession?> watchLastCompletedSession() {
+    return (_db.select(_db.workoutSessions)
+          ..where(
+            (s) =>
+                s.status.equalsValue(SessionStatus.completed) &
+                s.deletedAt.isNull(),
+          )
+          ..orderBy([
+            (s) => OrderingTerm.desc(ifNull(s.completedAt, s.startedAt)),
+            (s) => OrderingTerm.asc(s.id),
+          ])
+          ..limit(1))
+        .watchSingleOrNull();
+  }
+
   /// Starts a new session from a template: copies the template's exercise rows
   /// into `session_exercises` and pre-creates `plannedSets` empty set rows.
   Future<String> startFromTemplate(String templateId) async {
