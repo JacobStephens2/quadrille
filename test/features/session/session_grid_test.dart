@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/domain/enums.dart';
+import 'package:quadrille/features/session/domain/previous_session_exercise.dart';
 import 'package:quadrille/features/session/domain/session_grid.dart';
 
 SessionGridRow row(
@@ -44,6 +45,105 @@ SessionGridRow row(
 }
 
 void main() {
+  group('previous first-set barbell load', () {
+    SessionGridRow withHistory({
+      bool currentBarbell = true,
+      bool? historicalBarbell,
+      bool sameTemplateRow = true,
+      LoadKind historicalLoadKind = LoadKind.externalWeight,
+      double? weight = 105,
+      WeightUnit unit = WeightUnit.lb,
+      int setNumber = 1,
+    }) {
+      final current = row('1', 10);
+      final historical = row('1', 10, completed: 1);
+      return SessionGridRow(
+        exercise: current.exercise.copyWith(
+          sourceTemplateExerciseId: const Value('bench-row'),
+          uses45LbBarbell: Value(currentBarbell),
+        ),
+        sets: current.sets,
+        previous: PreviousSessionExercise(
+          exercise: historical.exercise.copyWith(
+            sourceTemplateExerciseId: Value(
+              sameTemplateRow ? 'bench-row' : 'another-row',
+            ),
+            uses45LbBarbell: Value(historicalBarbell),
+            loadKind: historicalLoadKind,
+          ),
+          workoutStartedAt: DateTime(2025),
+          sets: [
+            historical.sets.first.copyWith(
+              setNumber: setNumber,
+              weight: Value(weight),
+              weightUnit: unit,
+            ),
+          ],
+        ),
+      );
+    }
+
+    test('splits the historical total after subtracting the empty bar', () {
+      expect(withHistory().previousFirstSetBarbellLoad, (
+        perSide: 30.0,
+        barWeight: 45.0,
+        unit: WeightUnit.lb,
+      ));
+      expect(withHistory(weight: 45).previousFirstSetBarbellLoad?.perSide, 0);
+    });
+
+    test('uses kilograms when the historical set was logged in kilograms', () {
+      final load = withHistory(
+        weight: 60,
+        unit: WeightUnit.kg,
+      ).previousFirstSetBarbellLoad!;
+      expect(load.unit, WeightUnit.kg);
+      expect(load.barWeight, closeTo(20.412, 0.001));
+      expect(load.perSide, closeTo(19.794, 0.001));
+    });
+
+    test('omits a missing, non-finite, or below-bar first-set load', () {
+      for (final weight in [null, double.infinity, 44.5]) {
+        expect(withHistory(weight: weight).previousFirstSetBarbellLoad, isNull);
+      }
+      expect(withHistory(setNumber: 2).previousFirstSetBarbellLoad, isNull);
+    });
+
+    test('requires opted-in current rows and compatible historical loads', () {
+      expect(
+        withHistory(
+          currentBarbell: false,
+          historicalBarbell: true,
+        ).previousFirstSetBarbellLoad,
+        isNull,
+      );
+      expect(
+        withHistory(historicalBarbell: false).previousFirstSetBarbellLoad,
+        isNull,
+      );
+      expect(
+        withHistory(
+          historicalLoadKind: LoadKind.machineSetting,
+        ).previousFirstSetBarbellLoad,
+        isNull,
+      );
+    });
+
+    test('requires explicit barbell classification for name-only history', () {
+      expect(
+        withHistory(sameTemplateRow: false).previousFirstSetBarbellLoad,
+        isNull,
+      );
+      expect(
+        withHistory(
+          sameTemplateRow: false,
+          historicalBarbell: true,
+        ).previousFirstSetBarbellLoad?.perSide,
+        30,
+      );
+    });
+  });
+
   test('1A set 1 recommends 1B set 1 in sortIndex order', () {
     final a = row('1A', 10, group: '1', completed: 1);
     final b = row('1B', 20, group: '1');

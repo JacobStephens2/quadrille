@@ -17,16 +17,23 @@ class PreviousSessionReference extends StatelessWidget {
     if (summary == null) return const SizedBox.shrink();
     final date = DateFormat.yMMMd().format(previous.workoutStartedAt.toLocal());
     final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final barbellLoad = row.previousFirstSetBarbellLoad;
+    final formatWeight = NumberFormat('0.##').format;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
-        Text(
-          '$summary · $date',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
+        Text('$summary · $date', style: style),
+        if (barbellLoad != null)
+          Text(
+            'Set 1 · ${formatWeight(barbellLoad.perSide)} '
+            '${barbellLoad.unit.label} per side '
+            '(${formatWeight(barbellLoad.barWeight)} ${barbellLoad.unit.label} bar)',
+            style: style,
           ),
-        ),
         if (row.isReadyToProgress)
           const Chip(
             avatar: Icon(Icons.trending_up, size: 16),

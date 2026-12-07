@@ -5,6 +5,8 @@ import '../../../core/domain/enums.dart';
 import '../../../core/domain/rep_target.dart';
 import 'previous_session_exercise.dart';
 
+const _kilogramsPerPound = 0.45359237;
+
 /// One exercise row in a Session grid: the snapshot plus its ordered
 /// set entries, with an optional reference to the last completed exercise.
 @immutable
@@ -20,6 +22,36 @@ class SessionGridRow {
   final PreviousSessionExercise? previous;
 
   List<SetEntry> get previousSets => previous?.sets ?? const [];
+
+  /// Plate load for the historical first working set, in its recorded unit.
+  ({double perSide, double barWeight, WeightUnit unit})?
+  get previousFirstSetBarbellLoad {
+    final historical = previous?.exercise;
+    if (exercise.uses45LbBarbell != true ||
+        exercise.loadKind != LoadKind.externalWeight ||
+        historical == null ||
+        historical.loadKind != LoadKind.externalWeight) {
+      return null;
+    }
+    final sourceId = exercise.sourceTemplateExerciseId;
+    final sameRow =
+        sourceId != null && sourceId == historical.sourceTemplateExerciseId;
+    if (!(historical.uses45LbBarbell ?? sameRow)) return null;
+
+    final first = previousSets.where((set) => set.setNumber == 1).firstOrNull;
+    final total = first?.weight;
+    if (first == null || total == null || !total.isFinite) return null;
+    const barPounds = 45.0;
+    final barWeight = first.weightUnit == WeightUnit.lb
+        ? barPounds
+        : barPounds * _kilogramsPerPound;
+    if (total < barWeight) return null;
+    return (
+      perSide: (total - barWeight) / 2,
+      barWeight: barWeight,
+      unit: first.weightUnit,
+    );
+  }
 
   bool get isDurationBased =>
       exercise.loadKind == LoadKind.timeOnly ||
@@ -68,8 +100,8 @@ class SessionGridRow {
       return weight;
     }
     final converted = reference.weightUnit == WeightUnit.lb
-        ? weight * 0.45359237
-        : weight / 0.45359237;
+        ? weight * _kilogramsPerPound
+        : weight / _kilogramsPerPound;
     return double.parse(converted.toStringAsFixed(2));
   }
 

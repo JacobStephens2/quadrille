@@ -74,6 +74,8 @@ class TemplateExercises extends Table {
   BoolColumn get isUnilateral => boolean().withDefault(const Constant(false))();
   TextColumn get loadKind =>
       textEnum<LoadKind>().withDefault(Constant(LoadKind.externalWeight.name))();
+  // Null means this row predates barbell classification.
+  BoolColumn get uses45LbBarbell => boolean().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   // Soft-delete tombstone: set (not row-removed) so deletions propagate on sync.
@@ -125,6 +127,8 @@ class SessionExercises extends Table {
   BoolColumn get isUnilateral => boolean().withDefault(const Constant(false))();
   TextColumn get loadKind =>
       textEnum<LoadKind>().withDefault(Constant(LoadKind.externalWeight.name))();
+  // Preserve unknown separately from an explicit opt-out in historical rows.
+  BoolColumn get uses45LbBarbell => boolean().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   // Soft-delete tombstone: set (not row-removed) so deletions propagate on sync.

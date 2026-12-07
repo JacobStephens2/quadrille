@@ -70,6 +70,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
   late _TargetMode _mode;
   late LoadKind _loadKind;
   late bool _isUnilateral;
+  late bool _uses45LbBarbell;
 
   /// Catalog exercise this row is linked to, if the name was picked from the
   /// typeahead (null for free-text entries).
@@ -106,6 +107,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
     _notes = TextEditingController(text: e?.notes ?? '');
     _loadKind = e?.loadKind ?? LoadKind.externalWeight;
     _isUnilateral = e?.isUnilateral ?? false;
+    _uses45LbBarbell = e?.uses45LbBarbell ?? false;
   }
 
   @override
@@ -159,6 +161,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
       notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
       isUnilateral: _isUnilateral,
       loadKind: _loadKind,
+      uses45LbBarbell: _uses45LbBarbell,
     );
     await _completion.run(() => widget.opening.save(draft), (result) {
       if (result == TemplateExerciseEditingState.succeeded &&
@@ -365,6 +368,15 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
                     ? (v) => setState(() => _loadKind = v ?? _loadKind)
                     : null,
               ),
+              if (_loadKind == LoadKind.externalWeight)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('45 lb barbell'),
+                  value: _uses45LbBarbell,
+                  onChanged: enabled
+                      ? (value) => setState(() => _uses45LbBarbell = value)
+                      : null,
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Unilateral (left/right)'),

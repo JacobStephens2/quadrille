@@ -67,7 +67,7 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
   }
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -110,6 +110,10 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
           }
           if (from < 8) {
             await m.addColumn(appSettingsTable, appSettingsTable.voiceCuesEnabled);
+          }
+          if (from < 9) {
+            await m.addColumn(templateExercises, templateExercises.uses45LbBarbell);
+            await m.addColumn(sessionExercises, sessionExercises.uses45LbBarbell);
           }
         },
         beforeOpen: (details) async {

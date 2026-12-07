@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -380,10 +381,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetViewInsets);
       final date = DateTime(2026);
-      final exercise = SessionExercise(
-        id: 'bench',
+      final snapshot = SessionExercise(
+        id: 'rdl',
         sessionId: 'session',
-        displayName: 'Bench Press',
+        sourceTemplateExerciseId: 'barbell-row',
+        displayName: 'Romanian Deadlift',
         orderLabel: '1',
         sortIndex: 0,
         plannedSets: 4,
@@ -394,11 +396,12 @@ void main() {
         createdAt: date,
         updatedAt: date,
       );
+      final exercise = snapshot.copyWith(uses45LbBarbell: const Value(true));
       SetEntry set(int number, {bool completed = false}) => SetEntry(
         id: 'set-$number',
-        sessionExerciseId: 'bench',
+        sessionExerciseId: 'rdl',
         setNumber: number,
-        weight: completed ? 70 : null,
+        weight: completed ? 105 : null,
         weightUnit: WeightUnit.lb,
         reps: completed ? 10 : null,
         status: completed ? SetStatus.completed : SetStatus.pending,
@@ -412,7 +415,7 @@ void main() {
         sets: [pending],
         previous: withHistory
             ? PreviousSessionExercise(
-                exercise: exercise,
+                exercise: snapshot,
                 workoutStartedAt: DateTime(2025, 8, 15, 12),
                 sets: [for (var n = 1; n <= 4; n++) set(n, completed: true)],
               )
@@ -422,25 +425,38 @@ void main() {
         ProviderScope(
           child: MaterialApp(
             home: Scaffold(
-              body: Builder(
-                builder: (context) => SessionExerciseCard(
-                  row: row,
-                  onTapSet: (set) =>
-                      showSetEntrySheet(context, row: row, set: set),
-                ),
+              body: ListView(
+                children: [
+                  Builder(
+                    builder: (context) => SessionExerciseCard(
+                      row: row,
+                      onTapSet: (set) =>
+                          showSetEntrySheet(context, row: row, set: set),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
       );
-      final summary = find.text('Last: 70 lb × 10, 10, 10, 10 · Aug 15, 2025');
+      final summary = find.text('Last: 105 lb × 10, 10, 10, 10 · Aug 15, 2025');
+      final hint = find.text('Set 1 · 30 lb per side (45 lb bar)');
       expect(summary, withHistory ? findsOneWidget : findsNothing);
+      expect(hint, withHistory ? findsOneWidget : findsNothing);
       await tester.tap(find.text('Set 1').first);
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: find.byType(BottomSheet), matching: summary),
         withHistory ? findsOneWidget : findsNothing,
       );
+      expect(
+        find.descendant(of: find.byType(BottomSheet), matching: hint),
+        withHistory ? findsOneWidget : findsNothing,
+      );
+      if (withHistory) {
+        expect(find.widgetWithText(TextField, '105'), findsOneWidget);
+      }
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

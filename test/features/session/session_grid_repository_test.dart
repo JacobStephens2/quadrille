@@ -8,6 +8,8 @@ import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/session/domain/session_grid.dart';
+import 'package:quadrille/features/templates/data/template_repository.dart';
+import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
 // Compare all observable snapshots and values, including optional references.
 List<Object?> contents(List<SessionGridRow> grid) => [
@@ -128,6 +130,47 @@ void main() {
     addTearDown(observation.close);
     return observation;
   }
+
+  test(
+    'template duplication and session start preserve the barbell choice',
+    () async {
+      final templates = TemplateRepository(db);
+      final templateId = await templates.createTemplate(name: 'Leg Day');
+      TemplateExerciseDraft draft(bool uses45LbBarbell) =>
+          TemplateExerciseDraft(
+            displayName: 'Romanian Deadlift',
+            orderLabel: '1',
+            uses45LbBarbell: uses45LbBarbell,
+          );
+      final exerciseId = await templates.addExercise(templateId, draft(true));
+      final copyId = await templates.duplicateTemplate(
+        templateId,
+        newName: 'Leg Day Copy',
+      );
+      final sessionId = await sessions.startFromTemplate(templateId);
+      await templates.updateExercise(exerciseId, templateId, draft(false));
+
+      expect(
+        (await templates.watchExercises(copyId).first).single.uses45LbBarbell,
+        isTrue,
+      );
+      expect(
+        (await templates.watchExercises(templateId).first)
+            .single
+            .uses45LbBarbell,
+        isFalse,
+      );
+      expect(
+        (await sessions.readGrid(sessionId)).single.exercise.uses45LbBarbell,
+        isTrue,
+      );
+      final nextSession = await sessions.startFromTemplate(templateId);
+      expect(
+        (await sessions.readGrid(nextSession)).single.exercise.uses45LbBarbell,
+        isFalse,
+      );
+    },
+  );
 
   test(
     'fresh and first watched grids include the same complete history',
