@@ -112,8 +112,15 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
             await m.addColumn(appSettingsTable, appSettingsTable.voiceCuesEnabled);
           }
           if (from < 9) {
-            await m.addColumn(templateExercises, templateExercises.uses45LbBarbell);
-            await m.addColumn(sessionExercises, sessionExercises.uses45LbBarbell);
+            // Drift updates the schema version after onUpgrade returns.
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m, templateExercises, templateExercises.uses45LbBarbell,
+              );
+              await _addColumnIfMissing(
+                m, sessionExercises, sessionExercises.uses45LbBarbell,
+              );
+            });
           }
         },
         beforeOpen: (details) async {
@@ -127,4 +134,16 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
           }
         },
       );
+
+  Future<void> _addColumnIfMissing(
+    Migrator migrator,
+    TableInfo table,
+    GeneratedColumn column,
+  ) async {
+    final existing = await customSelect(
+      'SELECT 1 FROM pragma_table_info(?) WHERE name = ?',
+      variables: [Variable(table.actualTableName), Variable(column.$name)],
+    ).getSingleOrNull();
+    if (existing == null) await migrator.addColumn(table, column);
+  }
 }

@@ -24,6 +24,32 @@ void main() {
     expect(settings.autoStartTimer, isTrue);
   });
 
+  test('resumes a partially applied v9 migration', () async {
+    await db.close();
+    db = QuadrilleDatabase.forTesting(
+      NativeDatabase.memory(
+        setup: (sqlite) {
+          sqlite.execute('''
+            CREATE TABLE template_exercises (
+              id TEXT PRIMARY KEY,
+              uses45_lb_barbell INTEGER
+            );
+            CREATE TABLE session_exercises (id TEXT PRIMARY KEY);
+            PRAGMA user_version = 8;
+          ''');
+        },
+      ),
+    );
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.read<int>('user_version'), 9);
+    final columns =
+        await db.customSelect('PRAGMA table_info(session_exercises)').get();
+    expect(
+      columns.map((column) => column.read<String>('name')),
+      contains('uses45_lb_barbell'),
+    );
+  });
+
   test('upgrades v5 logged sets without losing their data', () async {
     await db.close();
     db = QuadrilleDatabase.forTesting(

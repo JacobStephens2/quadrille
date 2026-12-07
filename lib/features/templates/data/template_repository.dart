@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
-import '../../../core/domain/enums.dart';
 import '../../../core/domain/ids.dart';
 import '../domain/template_exercise_draft.dart';
 
@@ -175,7 +174,7 @@ class TemplateRepository {
       isUnilateral: Value(d.isUnilateral),
       loadKind: Value(d.loadKind),
       uses45LbBarbell: Value(
-        d.loadKind == LoadKind.externalWeight && d.uses45LbBarbell,
+        d.loadKind.supports45LbBarbell && d.uses45LbBarbell,
       ),
       createdAt: isNew ? Value(now) : const Value.absent(),
       updatedAt: Value(now),

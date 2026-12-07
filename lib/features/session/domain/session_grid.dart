@@ -28,9 +28,9 @@ class SessionGridRow {
   get previousFirstSetBarbellLoad {
     final historical = previous?.exercise;
     if (exercise.uses45LbBarbell != true ||
-        exercise.loadKind != LoadKind.externalWeight ||
+        !exercise.loadKind.supports45LbBarbell ||
         historical == null ||
-        historical.loadKind != LoadKind.externalWeight) {
+        !historical.loadKind.supports45LbBarbell) {
       return null;
     }
     final sourceId = exercise.sourceTemplateExerciseId;

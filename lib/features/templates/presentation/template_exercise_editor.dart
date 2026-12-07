@@ -368,7 +368,7 @@ class _TemplateExerciseEditorState extends State<_TemplateExerciseEditor> {
                     ? (v) => setState(() => _loadKind = v ?? _loadKind)
                     : null,
               ),
-              if (_loadKind == LoadKind.externalWeight)
+              if (_loadKind.supports45LbBarbell)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('45 lb barbell'),

@@ -16,6 +16,25 @@ with patch.dict(os.environ, {"QUADRILLE_SYNC_DB": "unused-in-route-tests"}):
         auth = importlib.import_module("auth")
 
 
+class MergePayloadsTest(unittest.TestCase):
+    def test_legacy_upload_preserves_barbell_classification(self):
+        for table in ("templateExercises", "sessionExercises"):
+            for timestamp in (100, 200):
+                with self.subTest(table=table, timestamp=timestamp):
+                    original = {"id": "rdl", "updatedAt": 100, "uses45LbBarbell": True}
+                    legacy = {"id": "rdl", "updatedAt": timestamp, "displayName": "RDL"}
+                    existing = {"tables": {table: [original]}}
+
+                    merged = sync_user.merge_payloads(existing, {"tables": {table: [legacy]}})
+                    self.assertEqual(
+                        merged["tables"][table], [{**legacy, "uses45LbBarbell": True}]
+                    )
+
+                    legacy["uses45LbBarbell"] = False
+                    merged = sync_user.merge_payloads(existing, {"tables": {table: [legacy]}})
+                    self.assertEqual(merged["tables"][table], [legacy])
+
+
 class SyncRoutesTest(unittest.TestCase):
     def setUp(self):
         self.app = FastAPI()

@@ -43,6 +43,8 @@ enum LoadKind {
       this != LoadKind.none &&
       this != LoadKind.timeOnly;
 
+  bool get supports45LbBarbell => this == LoadKind.externalWeight;
+
   String get label => switch (this) {
         LoadKind.externalWeight => 'Weight',
         LoadKind.bodyweight => 'Bodyweight',
