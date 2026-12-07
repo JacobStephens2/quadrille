@@ -96,53 +96,98 @@ class _StartView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final templates = ref.watch(templatesProvider);
+    final lastCompleted = ref.watch(lastCompletedSessionProvider).loadedValue;
 
     return templates.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('Error: $e')),
-      data: (list) {
-        if (list.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+      data: (list) => CustomScrollView(
+        slivers: [
+          if (list.isNotEmpty || lastCompleted != null)
+            SliverPadding(
+              padding: const EdgeInsets.all(12),
+              sliver: SliverList.list(
                 children: [
-                  Icon(Icons.grid_on,
-                      size: 56, color: theme.colorScheme.primary),
-                  const SizedBox(height: 12),
-                  Text('Start by building a template',
-                      style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Create a workout sheet on the Templates tab, then start it here.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
+                  if (list.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                      child: Text(
+                        'Start a workout',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                  if (lastCompleted != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Last completed workout',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            lastCompleted.name,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final t in list)
+                    _StartTemplateCard(
+                      key: ValueKey(t.id),
+                      template: t,
+                      onStart: onStart,
+                    ),
                 ],
               ),
             ),
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-              child: Text('Start a workout', style: theme.textTheme.titleMedium),
+          if (list.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.grid_on,
+                        size: 56,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Start by building a template',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Create a workout sheet on the Templates tab, then start it here.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            for (final t in list)
-              _StartTemplateCard(template: t, onStart: onStart),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
 class _StartTemplateCard extends ConsumerWidget {
-  const _StartTemplateCard({required this.template, required this.onStart});
+  const _StartTemplateCard({
+    super.key,
+    required this.template,
+    required this.onStart,
+  });
 
   final WorkoutTemplate template;
   final ValueChanged<SessionStartingHandle> onStart;

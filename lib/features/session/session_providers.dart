@@ -18,6 +18,12 @@ final activeSessionProvider = StreamProvider<WorkoutSession?>((ref) {
   return ref.watch(sessionRepositoryProvider).watchActiveSession();
 });
 
+/// The last completed workout for Today's template picker.
+final lastCompletedSessionProvider =
+    StreamProvider.autoDispose<WorkoutSession?>(
+      (ref) => ref.watch(sessionRepositoryProvider).watchLastCompletedSession(),
+    );
+
 final sessionProvider = StreamProvider.family<WorkoutSession?, String>((
   ref,
   id,

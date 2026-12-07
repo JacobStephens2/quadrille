@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
@@ -188,6 +191,116 @@ void main() {
     final history = await sessions.watchHistory().first;
     expect(history, hasLength(1));
     expect(history.single.completedAt, isNotNull);
+  });
+
+  group('last completed session', () {
+    Future<void> insertSession(
+      String id, {
+      required int startHour,
+      int? completionHour,
+      SessionStatus status = SessionStatus.completed,
+      bool deleted = false,
+    }) async {
+      final start = DateTime.utc(2026, 1, 1, startHour);
+      final end = completionHour == null
+          ? null
+          : DateTime.utc(2026, 1, 1, completionHour);
+      await db
+          .into(db.workoutSessions)
+          .insert(
+            WorkoutSessionsCompanion.insert(
+              id: id,
+              name: id,
+              status: Value(status),
+              startedAt: start,
+              completedAt: Value(end),
+              createdAt: start,
+              updatedAt: end ?? start,
+              deletedAt: Value(deleted ? end : null),
+            ),
+          );
+    }
+
+    test(
+      'orders completed sessions by finish time instead of start time',
+      () async {
+        await insertSession('started-first', startHour: 8, completionHour: 11);
+        await insertSession('started-last', startHour: 9, completionHour: 10);
+        await insertSession('older-legacy', startHour: 10);
+
+        expect(
+          (await sessions.watchLastCompletedSession().first)?.id,
+          'started-first',
+        );
+      },
+    );
+
+    test(
+      'uses the start time for legacy sessions and breaks ties by id',
+      () async {
+        await insertSession(
+          'earlier-completion',
+          startHour: 8,
+          completionHour: 10,
+        );
+        await insertSession('legacy-b', startHour: 11);
+        await insertSession('legacy-a', startHour: 11);
+
+        expect(
+          (await sessions.watchLastCompletedSession().first)?.id,
+          'legacy-a',
+        );
+      },
+    );
+
+    test('ignores active, abandoned, and deleted sessions', () async {
+      await insertSession('eligible', startHour: 8, completionHour: 9);
+      await insertSession(
+        'active',
+        startHour: 10,
+        status: SessionStatus.active,
+      );
+      await insertSession(
+        'abandoned',
+        startHour: 11,
+        status: SessionStatus.abandoned,
+      );
+      await insertSession(
+        'deleted',
+        startHour: 12,
+        completionHour: 13,
+        deleted: true,
+      );
+
+      expect(
+        (await sessions.watchLastCompletedSession().first)?.id,
+        'eligible',
+      );
+    });
+
+    test(
+      'emits the snapshot on completion and clears it on deletion',
+      () async {
+        final templateId = await templates.createTemplate(name: 'Push A');
+        final id = await sessions.startFromTemplate(templateId);
+        final latest = StreamIterator(sessions.watchLastCompletedSession());
+        addTearDown(latest.cancel);
+
+        expect(await latest.moveNext(), isTrue);
+        expect(latest.current, isNull);
+
+        await templates.updateTemplate(templateId, name: 'Push B');
+        await templates.archiveTemplate(templateId);
+        await sessions.completeSession(id);
+
+        expect(await latest.moveNext(), isTrue);
+        expect(latest.current?.name, 'Push A');
+
+        await sessions.deleteCompletedSession(id);
+        expect(await latest.moveNext(), isTrue);
+        expect(latest.current, isNull);
+      },
+    );
   });
 
   test('ending a non-active session preserves its history and timestamps', () async {
