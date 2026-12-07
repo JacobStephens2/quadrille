@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
 
 class _InterruptedDatabase extends QuadrilleDatabase {
-  _InterruptedDatabase(QueryExecutor executor) : super.forTesting(executor);
+  _InterruptedDatabase(super.executor) : super.forTesting();
 
   @override
   MigrationStrategy get migration {
@@ -22,7 +22,10 @@ class _InterruptedMigrator extends Migrator {
   _InterruptedMigrator(super.database);
 
   @override
-  Future<void> addColumn(TableInfo table, GeneratedColumn column) async {
+  Future<void> addColumn(
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn column,
+  ) async {
     if (table.actualTableName == 'session_exercises') {
       throw StateError('Interrupted before adding the second column');
     }

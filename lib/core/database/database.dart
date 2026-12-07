@@ -137,7 +137,7 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
 
   Future<void> _addColumnIfMissing(
     Migrator migrator,
-    TableInfo table,
+    TableInfo<Table, Object?> table,
     GeneratedColumn column,
   ) async {
     final existing = await customSelect(

@@ -248,7 +248,7 @@ class BackupService {
   }
 
   Future<List<Map<String, dynamic>>> _preserveBarbellChoices(
-    TableInfo table,
+    TableInfo<Table, Object?> table,
     GeneratedColumn<String> id,
     GeneratedColumn<bool> choice,
     List<Map<String, dynamic>> incoming,
