@@ -136,7 +136,11 @@ class _StartView extends ConsumerWidget {
                       ),
                     ),
                   for (final t in list)
-                    _StartTemplateCard(template: t, onStart: onStart),
+                    _StartTemplateCard(
+                      key: ValueKey(t.id),
+                      template: t,
+                      onStart: onStart,
+                    ),
                 ],
               ),
             ),
@@ -179,7 +183,11 @@ class _StartView extends ConsumerWidget {
 }
 
 class _StartTemplateCard extends ConsumerWidget {
-  const _StartTemplateCard({required this.template, required this.onStart});
+  const _StartTemplateCard({
+    super.key,
+    required this.template,
+    required this.onStart,
+  });
 
   final WorkoutTemplate template;
   final ValueChanged<SessionStartingHandle> onStart;

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/providers.dart';
@@ -47,7 +46,51 @@ WorkoutSession _completedWorkout(String name, {String? templateId}) {
   );
 }
 
+class _RecordingStartRepository extends _CompletedSessionsRepository {
+  _RecordingStartRepository(super.sessions);
+
+  final started = <String>[];
+
+  @override
+  Future<String> startFromTemplate(String templateId) async {
+    started.add(templateId);
+    throw StateError('Stop after recording the submitted template');
+  }
+}
+
 void main() {
+  testWidgets(
+    'a summary arriving during a tap preserves the selected template',
+    (tester) async {
+      final completed = StreamController<WorkoutSession?>.broadcast();
+      addTearDown(completed.close);
+      final repository = _RecordingStartRepository(completed.stream);
+      final push = _pushTemplate();
+      final pull = push.copyWith(id: 'pull', name: 'Pull B');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(_UnusedDatabase()),
+            sessionRepositoryProvider.overrideWithValue(repository),
+            activeSessionProvider.overrideWith((ref) => Stream.value(null)),
+            templatesProvider.overrideWith((ref) => Stream.value([push, pull])),
+          ],
+          child: const MaterialApp(home: TodayScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final touch = await tester.startGesture(
+        tester.getCenter(find.text('Pull B')),
+      );
+      completed.add(_completedWorkout('Yesterday'));
+      await tester.pumpAndSettle();
+      await touch.up();
+      await tester.pumpAndSettle();
+      expect(repository.started, ['pull']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('Today shows the start view when there is no active session', (
     tester,
   ) async {
