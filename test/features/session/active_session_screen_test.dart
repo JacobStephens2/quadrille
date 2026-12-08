@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
@@ -554,6 +555,47 @@ void main() {
         expect(find.text('All sets logged'), findsNothing);
         expect(find.textContaining('No sets remaining'), findsNothing);
         expect(find.text('Finish'), findsOneWidget);
+      });
+    });
+
+    testWidgets('renders the full skipped count on a narrow screen', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await withSession(tester, ['Bench Press'], () async {
+        await tester.runAsync(() async {
+          final row = (await sessions.readGrid(sessionId)).single;
+          await sessions.saveSet(row.sets.single.id, status: SetStatus.skipped);
+        });
+        await showSession(tester);
+        await tester.tap(find.byTooltip("Start rest (2')"));
+        final resting = find.text('Resting');
+        await waitForScreen(tester, resting);
+
+        const skippedCount = '1 skipped';
+        const label = 'No sets remaining · $skippedCount';
+        final status = find.text(label);
+        final paragraph = tester.renderObject<RenderParagraph>(status);
+        final paintedText = paragraph.getBoxesForSelection(
+          const TextSelection(
+            baseOffset: label.length - skippedCount.length,
+            extentOffset: label.length,
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(paintedText, isNotEmpty);
+        for (final box in paintedText) {
+          expect(box.right, lessThanOrEqualTo(paragraph.size.width + 0.1));
+          expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.1));
+        }
+        expect(
+          tester.getBottomRight(status).dy,
+          lessThan(tester.getTopLeft(resting).dy),
+        );
       });
     });
   });

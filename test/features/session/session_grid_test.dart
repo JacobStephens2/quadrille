@@ -45,6 +45,54 @@ SessionGridRow row(
 }
 
 void main() {
+  group('sessionSkippedCountIfResolved', () {
+    SessionGridRow singleSetRow(String label, SetStatus status) {
+      final original = row(label, int.parse(label), count: 1);
+      return SessionGridRow(
+        exercise: original.exercise,
+        sets: [original.sets.single.copyWith(status: status)],
+      );
+    }
+
+    test('omits grids with no Set entries', () {
+      expect(sessionSkippedCountIfResolved([]), isNull);
+      expect(sessionSkippedCountIfResolved([row('1', 10, count: 0)]), isNull);
+    });
+
+    test('returns zero for a grid with only completed sets', () {
+      final complete = row('1', 10, count: 2, completed: 2);
+      expect(sessionSkippedCountIfResolved([complete]), 0);
+    });
+
+    test('counts skipped sets across the whole Session grid', () {
+      expect(
+        sessionSkippedCountIfResolved([
+          row('1', 10, count: 2, completed: 2),
+          singleSetRow('2', SetStatus.skipped),
+          singleSetRow('3', SetStatus.skipped),
+        ]),
+        2,
+      );
+    });
+
+    for (final status in [
+      SetStatus.pending,
+      SetStatus.warmup,
+      SetStatus.failed,
+      SetStatus.unavailable,
+    ]) {
+      test('omits grids with a ${status.name} set', () {
+        expect(
+          sessionSkippedCountIfResolved([
+            singleSetRow('1', status),
+            singleSetRow('2', SetStatus.skipped),
+          ]),
+          isNull,
+        );
+      });
+    }
+  });
+
   group('previous first-set barbell load', () {
     SessionGridRow withHistory({
       bool currentBarbell = true,
