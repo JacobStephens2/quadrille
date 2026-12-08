@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../shared/presentation/presentation_opening.dart';
 import '../../timer/presentation/rest_timer_banner.dart';
 import '../../timer/timer_providers.dart';
+import '../domain/session_grid.dart';
 import '../session_ending.dart';
 import '../session_providers.dart';
 import 'session_elapsed.dart';
@@ -69,23 +70,57 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               ),
             ],
           ),
+          floatingActionButtonLocation:
+              FloatingActionButtonLocation.centerFloat,
           floatingActionButton: grid.maybeWhen(
-            data: (rows) => FloatingActionButton.extended(
-              onPressed: pending
+            data: (rows) {
+              final skipped = grid.isLoading
                   ? null
-                  : () => _confirmEnding(
-                      ending,
-                      SessionEndingIntent.finish,
-                      logged: rows.fold(0, (n, r) => n + r.completedCount),
+                  : sessionSkippedCountIfResolved(rows);
+              final status = switch (skipped) {
+                null => null,
+                0 => 'All sets logged',
+                _ => 'No sets remaining · $skipped skipped',
+              };
+              return SafeArea(
+                top: false,
+                bottom: false,
+                minimum: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (status != null) ...[
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Chip(label: Text(status)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    FloatingActionButton.extended(
+                      onPressed: pending
+                          ? null
+                          : () => _confirmEnding(
+                              ending,
+                              SessionEndingIntent.finish,
+                              logged: rows.fold(
+                                0,
+                                (n, r) => n + r.completedCount,
+                              ),
+                            ),
+                      icon: pending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.flag),
+                      label: Text(pending ? 'Ending…' : 'Finish'),
                     ),
-              icon: pending
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.flag),
-              label: Text(pending ? 'Ending…' : 'Finish'),
-            ),
+                  ],
+                ),
+              );
+            },
             orElse: () => null,
           ),
           // Docked rest-timer countdown; the Scaffold lifts the FAB above it.

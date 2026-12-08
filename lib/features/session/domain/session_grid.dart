@@ -166,6 +166,22 @@ class SessionGridRow {
   bool get isDone => totalCount > 0 && completedCount == totalCount;
 }
 
+/// The skipped Set count once a non-empty Session grid is fully resolved.
+/// Returns null if the grid contains no Sets or any Set is unresolved.
+int? sessionSkippedCountIfResolved(List<SessionGridRow> rows) {
+  var hasSets = false;
+  var skipped = 0;
+  for (final set in rows.expand((row) => row.sets)) {
+    hasSets = true;
+    if (set.status == SetStatus.skipped) {
+      skipped++;
+    } else if (set.status != SetStatus.completed) {
+      return null;
+    }
+  }
+  return hasSets ? skipped : null;
+}
+
 /// The exercise and pending cell recommended after a logged set.
 @immutable
 class SessionSetRecommendation {
