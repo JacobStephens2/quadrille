@@ -75,6 +75,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
           ),
           orElse: () => null,
         );
+        final showingStatus = status != null && finish != null;
         return Scaffold(
           appBar: AppBar(
             leading: IconButton(
@@ -97,10 +98,11 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               ),
             ],
           ),
+          floatingActionButton: showingStatus ? null : finish,
           bottomNavigationBar: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (finish != null)
+              if (showingStatus)
                 SafeArea(
                   top: false,
                   bottom: !showingRestTimer,
@@ -108,28 +110,26 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (status != null) ...[
-                        Flexible(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Card(
-                              margin: EdgeInsets.zero,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  status,
-                                  style: Theme.of(context).textTheme.labelLarge,
-                                ),
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                status,
+                                style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                      ],
-                      finish,
+                      ),
+                      const SizedBox(width: 12),
+                      HeroMode(enabled: false, child: finish),
                     ],
                   ),
                 ),
@@ -141,7 +141,10 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             error: (e, _) => Center(child: Text('Error: $e')),
             data: (rows) {
               return ListView(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: EdgeInsets.only(
+                  top: 6,
+                  bottom: showingStatus ? 6 : 96,
+                ),
                 children: [
                   if (feedback != null)
                     Padding(
