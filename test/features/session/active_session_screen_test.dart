@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
@@ -350,6 +351,254 @@ void main() {
       );
     }
   }
+
+  group('workout set status', () {
+    late QuadrilleDatabase db;
+    late SessionRepository sessions;
+    late String sessionId;
+
+    Future<void> withSession(
+      WidgetTester tester,
+      List<String> exercises,
+      Future<void> Function() run,
+    ) async {
+      db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+      sessions = SessionRepository(db);
+      try {
+        await tester.runAsync(() async {
+          final templates = TemplateRepository(db);
+          final templateId = await templates.createTemplate(name: 'Push A');
+          for (final (index, name) in exercises.indexed) {
+            await templates.addExercise(
+              templateId,
+              TemplateExerciseDraft(
+                displayName: name,
+                orderLabel: '${index + 1}',
+                targetSets: 1,
+              ),
+            );
+          }
+          sessionId = await sessions.startFromTemplate(templateId);
+        });
+        await run();
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await tester.runAsync(db.close);
+      }
+    }
+
+    Future<void> showSession(WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            silentVoiceAudio,
+            notificationServiceProvider.overrideWithValue(_Notifications()),
+            watchServiceProvider.overrideWithValue(_Watch()),
+            authControllerProvider.overrideWith(_LocalAuth.new),
+          ],
+          child: MaterialApp(home: ActiveSessionScreen(sessionId: sessionId)),
+        ),
+      );
+      await tester.runAsync(() => sessions.watchGrid(sessionId).first);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> waitForScreen(WidgetTester tester, Finder updated) async {
+      // Drain both Flutter's frame queue and Drift's database futures.
+      for (
+        var attempt = 0;
+        attempt < 20 && updated.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(() => sessions.watchGrid(sessionId).first);
+      }
+      await tester.pumpAndSettle();
+      expect(updated, findsOneWidget);
+    }
+
+    testWidgets('shows All sets logged after logging the final pending set', (
+      tester,
+    ) async {
+      await withSession(tester, ['Bench Press'], () async {
+        await showSession(tester);
+
+        expect(find.text('All sets logged'), findsNothing);
+        expect(find.textContaining('No sets remaining'), findsNothing);
+        await tester.tap(find.text('Finish'));
+        await tester.pumpAndSettle();
+        expect(find.text('Finish workout?'), findsOneWidget);
+        expect(
+          find.text('0 sets logged. Move this session to history?'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Keep going'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Set 1').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Log set'));
+        await waitForScreen(tester, find.textContaining('since last set'));
+
+        expect(find.text('All sets logged'), findsOneWidget);
+      });
+    });
+
+    testWidgets('keeps the status hidden when an earlier set is pending', (
+      tester,
+    ) async {
+      await withSession(tester, ['Bench Press', 'Overhead Press'], () async {
+        await showSession(tester);
+        final lastExercise = find.ancestor(
+          of: find.text('Overhead Press'),
+          matching: find.byType(SessionExerciseCard),
+        );
+        await tester.tap(
+          find.descendant(of: lastExercise, matching: find.text('Set 1')).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Log set'));
+        await waitForScreen(tester, find.text('Exercise complete'));
+
+        expect(find.text('All sets logged'), findsNothing);
+        expect(find.textContaining('No sets remaining'), findsNothing);
+      });
+    });
+
+    testWidgets('clears All sets logged until a newly added set is skipped', (
+      tester,
+    ) async {
+      await withSession(tester, ['Bench Press'], () async {
+        await tester.runAsync(() async {
+          final rows = await sessions.readGrid(sessionId);
+          await sessions.saveSet(rows.single.sets.single.id, reps: 8);
+        });
+        await showSession(tester);
+        expect(find.text('All sets logged'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(ActionChip, 'Set'));
+        await waitForScreen(tester, find.text('1/2'));
+        expect(find.text('All sets logged'), findsNothing);
+        expect(find.textContaining('No sets remaining'), findsNothing);
+
+        await tester.tap(find.text('Set 2').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Skip'));
+        await waitForScreen(tester, find.text('skip'));
+        expect(find.text('All sets logged'), findsNothing);
+        expect(find.text('No sets remaining · 1 skipped'), findsOneWidget);
+      });
+    });
+
+    testWidgets(
+      'shows the resumed status above the rest timer while scrolling',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        await withSession(
+          tester,
+          [
+            'Bench Press',
+            'Overhead Press',
+            'Incline Dumbbell Press',
+            'Cable Fly',
+            'Lateral Raise',
+            'Triceps Pushdown',
+          ],
+          () async {
+            await tester.runAsync(() async {
+              final rows = await sessions.readGrid(sessionId);
+              for (final row in rows) {
+                await sessions.saveSet(row.sets.single.id, reps: 8);
+              }
+            });
+            await showSession(tester);
+            await tester.tap(find.byTooltip("Start rest (2')").first);
+            final resting = find.text('Resting');
+            await waitForScreen(tester, resting);
+
+            final status = find.text('All sets logged');
+            final finish = find.text('Finish');
+            final statusBounds = tester.getRect(status);
+            final finishBounds = tester.getRect(finish);
+            expect(statusBounds.left, greaterThanOrEqualTo(0));
+            expect(statusBounds.right, lessThan(finishBounds.left));
+            expect(
+              statusBounds.bottom,
+              lessThan(tester.getTopLeft(resting).dy),
+            );
+            expect(find.text('Triceps Pushdown').hitTestable(), findsNothing);
+
+            final lastExercise = find.text('Triceps Pushdown');
+            await tester.scrollUntilVisible(lastExercise, 300);
+            await tester.pumpAndSettle();
+
+            expect(lastExercise.hitTestable(), findsOneWidget);
+            expect(tester.getRect(status), statusBounds);
+            expect(tester.getRect(finish), finishBounds);
+            expect(resting, findsOneWidget);
+          },
+        );
+      },
+    );
+
+    testWidgets('hides status when the Session grid is empty', (tester) async {
+      await withSession(tester, [], () async {
+        await showSession(tester);
+
+        expect(find.text('This session has no exercises.'), findsOneWidget);
+        expect(find.text('All sets logged'), findsNothing);
+        expect(find.textContaining('No sets remaining'), findsNothing);
+        expect(find.text('Finish'), findsOneWidget);
+      });
+    });
+
+    testWidgets('renders the full skipped count on a narrow screen', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await withSession(tester, ['Bench Press'], () async {
+        await tester.runAsync(() async {
+          final row = (await sessions.readGrid(sessionId)).single;
+          await sessions.saveSet(row.sets.single.id, status: SetStatus.skipped);
+        });
+        await showSession(tester);
+        await tester.tap(find.byTooltip("Start rest (2')"));
+        final resting = find.text('Resting');
+        await waitForScreen(tester, resting);
+
+        const skippedCount = '1 skipped';
+        const label = 'No sets remaining · $skippedCount';
+        final status = find.text(label);
+        final paragraph = tester.renderObject<RenderParagraph>(status);
+        final paintedText = paragraph.getBoxesForSelection(
+          const TextSelection(
+            baseOffset: label.length - skippedCount.length,
+            extentOffset: label.length,
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        expect(paintedText, isNotEmpty);
+        for (final box in paintedText) {
+          expect(box.right, lessThanOrEqualTo(paragraph.size.width + 0.1));
+          expect(box.bottom, lessThanOrEqualTo(paragraph.size.height + 0.1));
+        }
+        expect(
+          tester.getBottomRight(status).dy,
+          lessThan(tester.getTopLeft(resting).dy),
+        );
+      });
+    });
+  });
 
   testWidgets('paired set logging keeps each exercise rest on resume', (
     tester,

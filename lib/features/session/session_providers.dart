@@ -50,6 +50,17 @@ final sessionGridProvider = StreamProvider.family<List<SessionGridRow>, String>(
   },
 );
 
+/// The skipped count when the current Session grid is fully resolved.
+final sessionSkippedCountProvider = Provider.family<int?, String>((ref, id) {
+  return ref
+      .watch(sessionGridProvider(id))
+      .maybeWhen(
+        skipLoadingOnRefresh: false,
+        data: sessionSkippedCountIfResolved,
+        orElse: () => null,
+      );
+});
+
 /// Capture domain collaborators alongside their Local profile generation.
 class _SetLoggingOwner {
   _SetLoggingOwner(this.ref, this.generation)

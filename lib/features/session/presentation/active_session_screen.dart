@@ -33,6 +33,15 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
     final session = ref.watch(sessionProvider(sessionId)).loadedValue;
     final grid = ref.watch(sessionGridProvider(sessionId));
     final next = ref.watch(sessionRecommendationProvider(sessionId));
+    final skipped = ref.watch(sessionSkippedCountProvider(sessionId));
+    final status = switch (skipped) {
+      null => null,
+      0 => 'All sets logged',
+      _ => 'No sets remaining · $skipped skipped',
+    };
+    final showingRestTimer = ref.watch(
+      activeTimerProvider.select((timer) => timer.value != null),
+    );
     final notes = session?.generalNotes;
     final ending = ref.watch(sessionEndingProvider(sessionId));
     return ListenableBuilder(
@@ -47,6 +56,26 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             'This workout is no longer active. Return to Today to open a current workout.',
           _ => null,
         };
+        final finish = grid.maybeWhen(
+          data: (rows) => FloatingActionButton.extended(
+            onPressed: pending
+                ? null
+                : () => _confirmEnding(
+                    ending,
+                    SessionEndingIntent.finish,
+                    logged: rows.fold(0, (n, r) => n + r.completedCount),
+                  ),
+            icon: pending
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.flag),
+            label: Text(pending ? 'Ending…' : 'Finish'),
+          ),
+          orElse: () => null,
+        );
+        final showingStatus = status != null && finish != null;
         return Scaffold(
           appBar: AppBar(
             leading: IconButton(
@@ -69,33 +98,53 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               ),
             ],
           ),
-          floatingActionButton: grid.maybeWhen(
-            data: (rows) => FloatingActionButton.extended(
-              onPressed: pending
-                  ? null
-                  : () => _confirmEnding(
-                      ending,
-                      SessionEndingIntent.finish,
-                      logged: rows.fold(0, (n, r) => n + r.completedCount),
-                    ),
-              icon: pending
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.flag),
-              label: Text(pending ? 'Ending…' : 'Finish'),
-            ),
-            orElse: () => null,
+          floatingActionButton: showingStatus ? null : finish,
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showingStatus)
+                SafeArea(
+                  top: false,
+                  bottom: !showingRestTimer,
+                  minimum: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Flexible(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Card(
+                            margin: EdgeInsets.zero,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                status,
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      HeroMode(enabled: false, child: finish),
+                    ],
+                  ),
+                ),
+              const RestTimerBanner(),
+            ],
           ),
-          // Docked rest-timer countdown; the Scaffold lifts the FAB above it.
-          bottomNavigationBar: const RestTimerBanner(),
           body: grid.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(child: Text('Error: $e')),
             data: (rows) {
               return ListView(
-                padding: const EdgeInsets.only(top: 6, bottom: 96),
+                padding: EdgeInsets.only(
+                  top: 6,
+                  bottom: showingStatus ? 6 : 96,
+                ),
                 children: [
                   if (feedback != null)
                     Padding(
