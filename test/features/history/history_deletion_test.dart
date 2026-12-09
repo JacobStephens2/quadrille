@@ -6,6 +6,7 @@ import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/exercises/data/exercise_history_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -60,8 +61,8 @@ void main() {
       );
       final backup = BackupService(db);
       final stale = await backup.exportSyncPayload();
-      final replicaBackup = BackupService(replica);
-      await replicaBackup.mergeIntoLocal(stale);
+      final replicaMerge = WorkoutRowMerge(replica);
+      await replicaMerge.apply(stale);
 
       expect(await sessions.deleteCompletedSession(id), isTrue);
 
@@ -82,10 +83,10 @@ void main() {
           isTrue,
         );
       }
-      await replicaBackup.mergeIntoLocal(deleted);
+      await replicaMerge.apply(deleted);
       expect(await SessionRepository(replica).watchHistory().first, isEmpty);
       expect(await SessionRepository(replica).readGrid(id), isEmpty);
-      await backup.mergeIntoLocal(stale);
+      await WorkoutRowMerge(db).apply(stale);
       expect(await sessions.watchHistory().first, isEmpty);
       expect(await sessions.readGrid(id), isEmpty);
       final retained =
@@ -118,7 +119,7 @@ void main() {
       expect(await sessions.deleteCompletedSession(id), isTrue);
       final endedSecond = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       if (startedSecond != endedSecond) continue;
-      await backup.mergeIntoLocal(stale);
+      await WorkoutRowMerge(db).apply(stale);
       expect(
         await sessions.watchHistory().first,
         isEmpty,

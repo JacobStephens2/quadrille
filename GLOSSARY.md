@@ -32,6 +32,13 @@ profile. One action retains its owner throughout and becomes obsolete when
 its ownership generation changes. Device settings, credentials, and Rest
 timers are excluded from the payload.
 
+## Workout row merge
+
+The transaction that reconciles a workout payload into one captured Local
+profile by table, row ID, and effective timestamp (the later of `updatedAt`
+and `deletedAt`). It preserves absent or newer local rows and represents
+deletes with tombstones. Account sync and guest adoption both use it.
+
 ## Session grid
 
 The ordered exercise snapshots and their live Set entries for one non-deleted

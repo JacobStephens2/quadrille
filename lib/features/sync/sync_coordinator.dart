@@ -9,6 +9,7 @@ import '../backup/backup_providers.dart';
 import '../backup/data/backup_service.dart';
 import '../settings/data/settings_repository.dart';
 import '../settings/settings_providers.dart';
+import 'data/workout_row_merge.dart';
 
 /// An invoked sync lost its owner. This is neither success nor an empty cloud.
 class SyncSuperseded implements Exception {
@@ -16,11 +17,13 @@ class SyncSuperseded implements Exception {
 }
 
 class _SyncOwner {
-  _SyncOwner(this.context, this.database, this.backup, this.settings, this.api);
+  _SyncOwner(this.context, this.database, this.backup, this.settings, this.api)
+    : rowMerge = WorkoutRowMerge(database);
 
   final AuthSyncContext context;
   final QuadrilleDatabase database;
   final BackupService backup;
+  final WorkoutRowMerge rowMerge;
   final SettingsRepository settings;
   final AuthApi api;
   Future<void> tail = Future.value();
@@ -122,7 +125,7 @@ class SyncCoordinator {
     );
     _check(owner);
     if (!remote.exists) return false;
-    await owner.backup.mergeIntoLocal(remote.payload!);
+    await owner.rowMerge.apply(remote.payload!);
     _check(owner);
     await _record(owner, remote.revision);
     return true;

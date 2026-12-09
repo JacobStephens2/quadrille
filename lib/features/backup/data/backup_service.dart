@@ -10,10 +10,8 @@ import '../../../core/database/database.dart';
 /// Two scopes:
 /// * [exportJson] / [importJson] — full backup (includes app_settings),
 ///   restore is a wipe-and-replace.
-/// * [exportSyncPayload] / [mergeIntoLocal] — the sync scope (workout tables
-///   only, no settings/creds), and a row-level last-write-wins MERGE into local
-///   so a pull never clobbers unsynced local edits. Tombstones (`deletedAt`)
-///   carry deletions.
+/// * [exportSyncPayload] exports only workout tables for Account sync and
+///   guest adoption. Tombstones (`deletedAt`) carry deletions.
 ///
 /// Payload v2 shape: `{format, version: 2, tables: {tableKey: [rows]}}`.
 class BackupService {
@@ -21,7 +19,6 @@ class BackupService {
 
   static const String formatTag = 'quadrille.backup';
   static const int formatVersion = 2;
-  static const _barbellClassificationField = 'uses45LbBarbell';
 
   final QuadrilleDatabase _db;
 
@@ -205,102 +202,6 @@ class BackupService {
       await _db.delete(_db.exercises).go();
       await _db.delete(_db.activeTimers).go();
     });
-  }
-
-  // ---- sync merge (row-level LWW, no wipe) ----
-
-  /// Merges a sync payload into the local DB: each incoming row is applied only
-  /// when it's as new as or newer than the local row by max(updatedAt,
-  /// deletedAt). Parents before children for FK safety.
-  Future<void> mergeIntoLocal(Map<String, dynamic> payload) async {
-    final tables = (payload['tables'] as Map?)?.cast<String, dynamic>() ?? {};
-    List<Map<String, dynamic>> list(String key) => (tables[key] as List? ?? const [])
-        .map((e) => (e as Map).cast<String, dynamic>())
-        .toList();
-
-    await _db.transaction(() async {
-      final templates = _db.templateExercises;
-      final sessions = _db.sessionExercises;
-      // Parent replacements can cascade before we merge their exercise rows.
-      final templateRows = await _preserveBarbellChoices(
-        templates,
-        templates.id,
-        templates.uses45LbBarbell,
-        list('templateExercises'),
-      );
-      final sessionRows = await _preserveBarbellChoices(
-        sessions,
-        sessions.id,
-        sessions.uses45LbBarbell,
-        list('sessionExercises'),
-      );
-      await _mergeTable(_db.exercises, list('exercises'), Exercise.fromJson);
-      await _mergeTable(_db.workoutTemplates, list('workoutTemplates'),
-          WorkoutTemplate.fromJson);
-      await _mergeTable(templates, templateRows, TemplateExercise.fromJson);
-      await _mergeTable(
-          _db.workoutSessions, list('workoutSessions'), WorkoutSession.fromJson);
-      await _mergeTable(sessions, sessionRows, SessionExercise.fromJson);
-      await _mergeTable(_db.setEntries, list('setEntries'), SetEntry.fromJson);
-      await _mergeTable(_db.equipmentBusyReports, list('equipmentBusyReports'),
-          EquipmentBusyReport.fromJson);
-    });
-  }
-
-  Future<List<Map<String, dynamic>>> _preserveBarbellChoices(
-    TableInfo<Table, Object?> table,
-    GeneratedColumn<String> id,
-    GeneratedColumn<bool> choice,
-    List<Map<String, dynamic>> incoming,
-  ) async {
-    if (incoming.every((row) => row.containsKey(_barbellClassificationField))) {
-      return incoming;
-    }
-    final rows = await (_db.selectOnly(table)
-          ..addColumns([id, choice])
-          ..where(choice.isNotNull()))
-        .get();
-    final localChoices = {
-      for (final row in rows) row.read(id)!: row.read(choice)!,
-    };
-    return [
-      for (final row in incoming)
-        if (!row.containsKey(_barbellClassificationField) &&
-            localChoices.containsKey(row['id']))
-          {...row, _barbellClassificationField: localChoices[row['id']]}
-        else
-          row,
-    ];
-  }
-
-  Future<void> _mergeTable<T extends Table, D>(
-    TableInfo<T, D> table,
-    List<Map<String, dynamic>> incoming,
-    Insertable<D> Function(Map<String, dynamic>) fromJson,
-  ) async {
-    if (incoming.isEmpty) return;
-    final localTs = <String, int>{};
-    for (final row in await _db.select(table).get()) {
-      final json = (row as dynamic).toJson() as Map<String, dynamic>;
-      localTs[json['id'] as String] = _rowTimestamp(json);
-    }
-    await _db.batch((batch) {
-      for (final row in incoming) {
-        final id = row['id'] as String?;
-        if (id == null) continue;
-        final local = localTs[id];
-        if (local == null || _rowTimestamp(row) >= local) {
-          batch.insert(table, fromJson(row), mode: InsertMode.insertOrReplace);
-        }
-      }
-    });
-  }
-
-  static int _rowTimestamp(Map<String, dynamic> row) {
-    int asInt(Object? v) => v is int ? v : (v is num ? v.toInt() : 0);
-    final u = asInt(row['updatedAt']);
-    final d = asInt(row['deletedAt']);
-    return u > d ? u : d;
   }
 }
 

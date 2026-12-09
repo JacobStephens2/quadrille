@@ -8,6 +8,7 @@ import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/session/domain/session_grid.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -501,7 +502,7 @@ void main() {
       }
       final observation = observe('current');
       final before = await observation.until((grid) => grid.isNotEmpty);
-      await backup.mergeIntoLocal(payload);
+      await WorkoutRowMerge(db).apply(payload);
       final after = await observation.until(
         (grid) => grid.single.exercise.displayName == 'Synced',
       );

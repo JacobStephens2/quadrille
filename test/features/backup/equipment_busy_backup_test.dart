@@ -5,6 +5,7 @@ import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/equipment/data/equipment_busy_repository.dart';
 import 'package:quadrille/features/equipment/domain/equipment_busy_history.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -50,16 +51,15 @@ void main() {
       );
       final snapshot = await BackupService(source).exportSyncPayload();
 
-      await BackupService(target).mergeIntoLocal(snapshot);
-      await BackupService(target).mergeIntoLocal(snapshot);
+      final merge = WorkoutRowMerge(target);
+      await merge.apply(snapshot);
+      await merge.apply(snapshot);
       var history = await targetReports.watchHistory('Bench').first;
       expect(history.reports, hasLength(2));
       expect(history.reports.map((r) => r.id), contains(id));
 
       await sourceReports.undo(id);
-      await BackupService(
-        target,
-      ).mergeIntoLocal(await BackupService(source).exportSyncPayload());
+      await merge.apply(await BackupService(source).exportSyncPayload());
       history = await targetReports.watchHistory('Bench').first;
       expect(history.reports, hasLength(1));
       expect(history.times.single.hour, 18);
@@ -83,7 +83,7 @@ void main() {
       final snapshot = await BackupService(source).exportSyncPayload();
       await reports.undo(id);
 
-      await BackupService(source).mergeIntoLocal(snapshot);
+      await WorkoutRowMerge(source).apply(snapshot);
 
       expect((await reports.watchHistory('Bench').first).reports, isEmpty);
     },
@@ -101,7 +101,7 @@ void main() {
       final rows = tables['equipmentBusyReports'] as List<Map<String, dynamic>>;
       rows.single['utcOffsetMinutes'] = -300;
 
-      await BackupService(target).mergeIntoLocal(payload);
+      await WorkoutRowMerge(target).apply(payload);
 
       final history = await EquipmentBusyRepository(
         target,

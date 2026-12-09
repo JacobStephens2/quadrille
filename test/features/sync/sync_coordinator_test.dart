@@ -22,11 +22,11 @@ import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/auth/data/profile_store.dart';
 import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
-import 'package:quadrille/features/backup/backup_providers.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
 import 'package:quadrille/features/settings/presentation/settings_screen.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
 
 import '../timer/voice_audio_fixture.dart';
@@ -172,8 +172,8 @@ void main() {
         profileStoreProvider.overrideWithValue(profiles),
         silentVoiceAudio,
         notificationServiceProvider.overrideWithValue(_NoopNotifications()),
-        adoptionBackupServiceProvider.overrideWith(
-          (ref, profile) => BackupService(databases[profile]!),
+        adoptionWorkoutRowMergeProvider.overrideWith(
+          (ref, profile) => WorkoutRowMerge(databases[profile]!),
         ),
         databaseProvider.overrideWith(
           (ref) => databases[ref.watch(currentProfileProvider)]!,

@@ -10,6 +10,7 @@ import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -108,7 +109,7 @@ void main() {
         final backup = BackupService(imported);
         await backup.importJson(jsonEncode(payload));
         // Apply the original rows to exercise the missing-field sync case too.
-        await BackupService(synced).mergeIntoLocal(payload);
+        await WorkoutRowMerge(synced).apply(payload);
         for (final db in [imported, synced]) {
           final sessions = SessionRepository(db);
           final session = (await sessions.watchActiveSession().first)!;
@@ -139,7 +140,7 @@ void main() {
 
     final target = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     addTearDown(target.close);
-    await BackupService(target).mergeIntoLocal(payload);
+    await WorkoutRowMerge(target).apply(payload);
 
     final sessions = SessionRepository(target);
     final session = (await sessions.watchActiveSession().first)!;
@@ -279,17 +280,17 @@ void main() {
     );
   });
 
-  group('mergeIntoLocal (row-level LWW)', () {
+  group('Workout row merge', () {
     test('newer incoming wins; older incoming is ignored', () async {
       final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       final repo = ExerciseRepository(db);
-      final backup = BackupService(db);
+      final merge = WorkoutRowMerge(db);
       final id = await repo.create(name: 'Original');
       final base = (await repo.getById(id))!.toJson();
 
       // Newer update applies.
-      await backup.mergeIntoLocal({
+      await merge.apply({
         'tables': {
           'exercises': [
             {
@@ -303,7 +304,7 @@ void main() {
       expect((await repo.getById(id))!.name, 'Updated');
 
       // Older update is ignored.
-      await backup.mergeIntoLocal({
+      await merge.apply({
         'tables': {
           'exercises': [
             {
@@ -321,7 +322,7 @@ void main() {
       final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       final templates = TemplateRepository(db);
-      final backup = BackupService(db);
+      final merge = WorkoutRowMerge(db);
       final tId = await templates.createTemplate(name: 'T');
       await templates.addExercise(
         tId,
@@ -329,15 +330,28 @@ void main() {
       );
       final row = (await templates.watchExercises(tId).first).single;
       final json = row.toJson();
+      final updatedAt = json['updatedAt'] as int;
+      final deletedAt = updatedAt + 1000;
 
-      await backup.mergeIntoLocal({
+      await merge.apply({
         'tables': {
           'templateExercises': [
-            {...json, 'deletedAt': (json['updatedAt'] as int) + 1000},
+            {...json, 'updatedAt': updatedAt - 1000, 'deletedAt': deletedAt},
           ],
         },
       });
       expect(await templates.watchExercises(tId).first, isEmpty);
+
+      await merge.apply({
+        'tables': {
+          'templateExercises': [
+            {...json, 'updatedAt': updatedAt + 500},
+          ],
+        },
+      });
+      final payload = await BackupService(db).exportSyncPayload();
+      final tables = payload['tables'] as Map<String, List<Map<String, dynamic>>>;
+      expect(tables['templateExercises']!.single['deletedAt'], deletedAt);
     });
   });
 }
