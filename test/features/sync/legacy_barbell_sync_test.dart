@@ -9,7 +9,7 @@ import 'package:quadrille/features/templates/domain/template_exercise_draft.dart
 
 void main() {
   for (final choice in [true, false]) {
-    test('legacy sync notes edit preserves barbell choice $choice', () async {
+    test('legacy notes edits preserve barbell choice $choice', () async {
       final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       final templates = TemplateRepository(db);

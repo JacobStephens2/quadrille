@@ -44,6 +44,62 @@ void main() {
     local = await readTables();
   });
 
+  test('newer incoming edits win and older edits are ignored', () async {
+    final catalog = local['exercises']!.single;
+    final updatedAt = catalog['updatedAt'] as int;
+    final merge = WorkoutRowMerge(db);
+
+    await merge.apply({
+      'tables': {
+        'exercises': [
+          {...catalog, 'name': 'Updated', 'updatedAt': updatedAt + 1000},
+        ],
+      },
+    });
+    expect((await readTables())['exercises']!.single['name'], 'Updated');
+
+    await merge.apply({
+      'tables': {
+        'exercises': [
+          {...catalog, 'name': 'Stale', 'updatedAt': updatedAt - 1000},
+        ],
+      },
+    });
+    expect((await readTables())['exercises']!.single['name'], 'Updated');
+  });
+
+  test('a newer deletion wins and stays stored after a stale edit', () async {
+    final row = local['templateExercises']!.single;
+    final updatedAt = row['updatedAt'] as int;
+    final deletedAt = updatedAt + 1000;
+    final merge = WorkoutRowMerge(db);
+
+    await merge.apply({
+      'tables': {
+        'templateExercises': [
+          {...row, 'updatedAt': updatedAt - 1000, 'deletedAt': deletedAt},
+        ],
+      },
+    });
+    final templates = TemplateRepository(db);
+    expect(
+      await templates.watchExercises(row['templateId'] as String).first,
+      isEmpty,
+    );
+
+    await merge.apply({
+      'tables': {
+        'templateExercises': [
+          {...row, 'updatedAt': updatedAt + 500},
+        ],
+      },
+    });
+    expect(
+      (await readTables())['templateExercises']!.single['deletedAt'],
+      deletedAt,
+    );
+  });
+
   test(
     'parent edits preserve omitted children, links, and tombstones',
     () async {
