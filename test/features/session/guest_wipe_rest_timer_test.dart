@@ -15,10 +15,10 @@ import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/auth/data/profile_store.dart';
 import 'package:quadrille/features/auth/data/token_store.dart';
-import 'package:quadrille/features/backup/backup_providers.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/session/presentation/active_session_screen.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
@@ -412,8 +412,8 @@ void main() {
           watchServiceProvider.overrideWithValue(watch),
           tokenStoreProvider.overrideWithValue(_MemoryTokens()),
           profileStoreProvider.overrideWithValue(_MemoryProfiles()),
-          adoptionBackupServiceProvider.overrideWith(
-            (ref, profile) => BackupService(databases[profile]!),
+          adoptionWorkoutRowMergeProvider.overrideWith(
+            (ref, profile) => WorkoutRowMerge(databases[profile]!),
           ),
           authApiProvider.overrideWithValue(
             AuthApi(
@@ -532,8 +532,8 @@ void main() {
           watchServiceProvider.overrideWithValue(watch),
           tokenStoreProvider.overrideWithValue(_MemoryTokens()),
           profileStoreProvider.overrideWithValue(_MemoryProfiles()),
-          adoptionBackupServiceProvider.overrideWith(
-            (ref, profile) => BackupService(databases[profile]!),
+          adoptionWorkoutRowMergeProvider.overrideWith(
+            (ref, profile) => WorkoutRowMerge(databases[profile]!),
           ),
           authApiProvider.overrideWithValue(
             AuthApi(

@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/database/database.dart';
 import '../../core/providers.dart';
 import '../backup/backup_providers.dart';
 import '../backup/data/backup_service.dart';
+import '../sync/data/workout_row_merge.dart';
 import '../timer/timer_providers.dart';
 import 'data/auth_api.dart';
 import 'data/profile_store.dart';
@@ -38,6 +40,14 @@ final profileStoreProvider = Provider<ProfileStore>((ref) => ProfileStore());
 final authApiProvider = Provider<AuthApi>(
   (ref) => AuthApi(baseUrl: accountApiBaseUrl),
 );
+
+/// Owns the temporary destination connection while guest rows are carried over.
+final adoptionWorkoutRowMergeProvider = Provider.autoDispose
+    .family<WorkoutRowMerge, String>((ref, profile) {
+      final database = QuadrilleDatabase(profile);
+      ref.onDispose(database.close);
+      return WorkoutRowMerge(database);
+    });
 
 final authControllerProvider = AsyncNotifierProvider<AuthController, AuthState>(
   AuthController.new,
@@ -207,11 +217,11 @@ class AuthController extends AsyncNotifier<AuthState> {
       final carry = await guestBackup.exportSyncPayload();
       _check(transition);
       final destination = ref.listen(
-        adoptionBackupServiceProvider(profile),
+        adoptionWorkoutRowMergeProvider(profile),
         (_, _) {},
       );
       try {
-        await destination.read().mergeIntoLocal(carry);
+        await destination.read().apply(carry);
         _check(transition);
       } finally {
         destination.close();

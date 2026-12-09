@@ -17,11 +17,10 @@ import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/auth/data/profile_store.dart';
 import 'package:quadrille/features/auth/data/token_store.dart';
-import 'package:quadrille/features/backup/backup_providers.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/push/push_providers.dart';
 import 'package:quadrille/features/push/web_push_client.dart';
 import 'package:quadrille/features/push/web_push_service.dart';
+import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/watch/watch_providers.dart';
 
@@ -156,8 +155,8 @@ void main() {
         restVoicePlayerProvider.overrideWith(
           (_) => RestVoicePlayer(createPlayer: () => audio),
         ),
-        adoptionBackupServiceProvider.overrideWith(
-          (ref, profile) => BackupService(databases[profile]!),
+        adoptionWorkoutRowMergeProvider.overrideWith(
+          (ref, profile) => WorkoutRowMerge(databases[profile]!),
         ),
         databaseProvider.overrideWith(
           (ref) => databases[ref.watch(currentProfileProvider)]!,
