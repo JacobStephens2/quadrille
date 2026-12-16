@@ -222,6 +222,23 @@ void main() {
     );
   });
 
+  test('malformed counted rows fail before restore eligibility', () async {
+    final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    var eligibilityChecks = 0;
+    await expectLater(
+      BackupService(db).importJson(
+        '{"format":"quadrille.backup","version":2,"tables":{"exercises":[0]}}',
+        isEligible: () {
+          eligibilityChecks++;
+          return false;
+        },
+      ),
+      throwsA(isA<TypeError>()),
+    );
+    expect(eligibilityChecks, 0);
+  });
+
   for (final version in [1, 2]) {
     for (final withSettings in [false, true]) {
       test(

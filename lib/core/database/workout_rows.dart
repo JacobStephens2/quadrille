@@ -101,10 +101,10 @@ class PayloadTables {
 
   bool containsKey(String key) => _tables.containsKey(key);
 
-  Iterable<Map<String, dynamic>> rows(String key) =>
-      (_tables[key] as List? ?? const []).map(
-        (row) => (row as Map).cast<String, dynamic>(),
-      );
+  List<Map<String, dynamic>> rows(String key) =>
+      (_tables[key] as List? ?? const [])
+          .map((row) => (row as Map).cast<String, dynamic>())
+          .toList();
 }
 
 abstract class _WorkoutTable {
@@ -149,7 +149,7 @@ class _DriftWorkoutTable<T extends Table, D extends DataClass>
 
   @override
   Future<void> merge(QuadrilleDatabase db, PayloadTables tables) async {
-    final incoming = tables.rows(key).toList();
+    final incoming = tables.rows(key);
     if (incoming.isEmpty) return;
 
     // Keep the original local rows for all comparisons, including repeated IDs.
