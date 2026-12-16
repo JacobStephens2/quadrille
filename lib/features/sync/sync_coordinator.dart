@@ -2,14 +2,12 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/database.dart';
+import '../../core/database/workout_rows.dart';
 import '../../core/providers.dart';
 import '../auth/auth_controller.dart';
 import '../auth/data/auth_api.dart';
-import '../backup/backup_providers.dart';
-import '../backup/data/backup_service.dart';
 import '../settings/data/settings_repository.dart';
 import '../settings/settings_providers.dart';
-import 'data/workout_row_merge.dart';
 
 /// An invoked sync lost its owner. This is neither success nor an empty cloud.
 class SyncSuperseded implements Exception {
@@ -17,13 +15,12 @@ class SyncSuperseded implements Exception {
 }
 
 class _SyncOwner {
-  _SyncOwner(this.context, this.database, this.backup, this.settings, this.api)
-    : rowMerge = WorkoutRowMerge(database);
+  _SyncOwner(this.context, this.database, this.settings, this.api)
+    : workoutRows = WorkoutRows(database);
 
   final AuthSyncContext context;
   final QuadrilleDatabase database;
-  final BackupService backup;
-  final WorkoutRowMerge rowMerge;
+  final WorkoutRows workoutRows;
   final SettingsRepository settings;
   final AuthApi api;
   Future<void> tail = Future.value();
@@ -63,7 +60,6 @@ class SyncCoordinator {
     return _owner = _SyncOwner(
       context,
       database,
-      _ref.read(backupServiceProvider),
       _ref.read(settingsRepositoryProvider),
       _ref.read(authApiProvider),
     );
@@ -102,7 +98,7 @@ class SyncCoordinator {
 
   Future<int> _upload(_SyncOwner owner) async {
     _check(owner);
-    final payload = await owner.backup.exportSyncPayload();
+    final payload = await owner.workoutRows.exportSyncPayload();
     _check(owner);
     final revision = await owner.api.putSync(
       payload,
@@ -125,7 +121,7 @@ class SyncCoordinator {
     );
     _check(owner);
     if (!remote.exists) return false;
-    await owner.rowMerge.apply(remote.payload!);
+    await owner.workoutRows.merge(remote.payload!);
     _check(owner);
     await _record(owner, remote.revision);
     return true;

@@ -1,29 +1,30 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
+import 'package:quadrille/features/equipment/data/equipment_busy_repository.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
 typedef _WorkoutTables = Map<String, List<Map<String, dynamic>>>;
 
 void main() {
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
   late QuadrilleDatabase db;
-  late BackupService backup;
+  late WorkoutRows workoutRows;
   late _WorkoutTables local;
 
-  Future<_WorkoutTables> readTables() async =>
-      (await backup.exportSyncPayload())['tables'] as _WorkoutTables;
+  Future<_WorkoutTables> readTables() => workoutRows.readTables();
 
   setUp(() async {
     db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    backup = BackupService(db);
+    workoutRows = WorkoutRows(db);
     final exercises = ExerciseRepository(db);
     final templates = TemplateRepository(db);
     final sessions = SessionRepository(db);
@@ -41,15 +42,47 @@ void main() {
     final sets = (await sessions.readGrid(sessionId)).single.sets;
     await sessions.saveSet(sets.first.id, weight: 135, reps: 8);
     await sessions.deleteSet(sets.last.id);
+    await EquipmentBusyRepository(
+      db,
+    ).recordBusy('Bench', at: DateTime.utc(2026, 11, 2));
     local = await readTables();
+  });
+
+  test('exports and merges all seven Workout tables and tombstones', () async {
+    final payload = await workoutRows.exportSyncPayload();
+    expect(payload.keys, ['format', 'version', 'tables']);
+    expect(payload['format'], 'quadrille.backup');
+    expect(payload['version'], 2);
+    final exported = payload['tables'] as _WorkoutTables;
+    expect(exported.keys, [
+      'exercises',
+      'workoutTemplates',
+      'templateExercises',
+      'workoutSessions',
+      'sessionExercises',
+      'setEntries',
+      'equipmentBusyReports',
+    ]);
+    final target = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(target.close);
+    final targetRows = WorkoutRows(target);
+    await targetRows.merge(payload);
+
+    final restored = await targetRows.readTables();
+    for (final entry in local.entries) {
+      expect(entry.value, isNotEmpty);
+      expect(restored[entry.key], unorderedEquals(entry.value));
+    }
+    expect(
+      restored['setEntries']!.where((row) => row['deletedAt'] != null),
+      hasLength(1),
+    );
   });
 
   test('newer incoming edits win and older edits are ignored', () async {
     final catalog = local['exercises']!.single;
     final updatedAt = catalog['updatedAt'] as int;
-    final merge = WorkoutRowMerge(db);
-
-    await merge.apply({
+    await workoutRows.merge({
       'tables': {
         'exercises': [
           {...catalog, 'name': 'Updated', 'updatedAt': updatedAt + 1000},
@@ -58,7 +91,7 @@ void main() {
     });
     expect((await readTables())['exercises']!.single['name'], 'Updated');
 
-    await merge.apply({
+    await workoutRows.merge({
       'tables': {
         'exercises': [
           {...catalog, 'name': 'Stale', 'updatedAt': updatedAt - 1000},
@@ -72,9 +105,7 @@ void main() {
     final row = local['templateExercises']!.single;
     final updatedAt = row['updatedAt'] as int;
     final deletedAt = updatedAt + 1000;
-    final merge = WorkoutRowMerge(db);
-
-    await merge.apply({
+    await workoutRows.merge({
       'tables': {
         'templateExercises': [
           {...row, 'updatedAt': updatedAt - 1000, 'deletedAt': deletedAt},
@@ -87,7 +118,7 @@ void main() {
       isEmpty,
     );
 
-    await merge.apply({
+    await workoutRows.merge({
       'tables': {
         'templateExercises': [
           {...row, 'updatedAt': updatedAt + 500},
@@ -106,7 +137,7 @@ void main() {
       final catalog = local['exercises']!.single;
       final template = local['workoutTemplates']!.single;
       final sessionExercise = local['sessionExercises']!.single;
-      await WorkoutRowMerge(db).apply({
+      await workoutRows.merge({
         'tables': {
           'exercises': [
             {...catalog, 'name': 'Barbell Bench Press'},
@@ -176,8 +207,7 @@ void main() {
           'setEntries': staleRows('setEntries', 'weight', 95.0),
         },
       };
-      final merge = WorkoutRowMerge(db);
-      await merge.apply(payload);
+      await workoutRows.merge(payload);
 
       final merged = await readTables();
       expect(merged['workoutTemplates']!.single['name'], 'Push A');
@@ -186,7 +216,7 @@ void main() {
       expect(merged['sessionExercises'], local['sessionExercises']);
       expect(merged['setEntries'], unorderedEquals(local['setEntries']!));
 
-      await merge.apply(payload);
+      await workoutRows.merge(payload);
       expect(await readTables(), merged);
     },
   );
@@ -194,7 +224,7 @@ void main() {
   test('winning child edits can clear catalog and template links', () async {
     final templateExercise = local['templateExercises']!.single;
     final session = local['workoutSessions']!.single;
-    await WorkoutRowMerge(db).apply({
+    await workoutRows.merge({
       'tables': {
         'templateExercises': [
           {...templateExercise, 'exerciseId': null},
@@ -216,7 +246,7 @@ void main() {
     'duplicate incoming IDs are applied in order against the original row',
     () async {
       final catalog = local['exercises']!.single;
-      await WorkoutRowMerge(db).apply({
+      await workoutRows.merge({
         'tables': {
           'exercises': [
             {
@@ -240,7 +270,6 @@ void main() {
       final set = local['setEntries']!.firstWhere(
         (row) => row['setNumber'] == 1,
       );
-      final merge = WorkoutRowMerge(db);
       final ready = Completer<void>();
       final names = ExerciseRepository(db).watchAll().map((rows) {
         if (!ready.isCompleted) ready.complete();
@@ -253,7 +282,7 @@ void main() {
       await ready.future;
 
       await expectLater(
-        merge.apply({
+        workoutRows.merge({
           'tables': {
             'exercises': [
               {...catalog, 'name': 'Rolled back'},
@@ -273,7 +302,7 @@ void main() {
       );
       expect(await readTables(), local);
 
-      await merge.apply({
+      await workoutRows.merge({
         'tables': {
           'exercises': [
             {...catalog, 'name': 'Committed'},

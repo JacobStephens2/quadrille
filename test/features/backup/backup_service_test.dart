@@ -4,65 +4,115 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/domain/rep_target.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
+import 'package:quadrille/features/equipment/data/equipment_busy_repository.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
 void main() {
-  Future<String> seedAndExport({bool uses45LbBarbell = false}) async {
-    final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  final exportedAt = DateTime.parse('2026-06-01T08:00:00-04:00');
+
+  Future<void> seedWorkout(
+    QuadrilleDatabase db, {
+    bool uses45LbBarbell = false,
+  }) async {
     final templates = TemplateRepository(db);
     final sessions = SessionRepository(db);
-    await ExerciseRepository(db).create(name: 'Bench Press');
+    final exerciseId = await ExerciseRepository(db).create(name: 'Bench Press');
     final tId = await templates.createTemplate(name: 'Push A');
     await templates.addExercise(
       tId,
       TemplateExerciseDraft(
         displayName: 'Bench Press',
+        exerciseId: exerciseId,
         orderLabel: '1',
         repTarget: RepTarget.reps(6, 8),
         uses45LbBarbell: uses45LbBarbell,
       ),
     );
     final sId = await sessions.startFromTemplate(tId);
-    final firstSet = (await sessions.readGrid(sId)).single.sets.first;
+    final sets = (await sessions.readGrid(sId)).single.sets;
     await sessions.saveSet(
-      firstSet.id,
+      sets.first.id,
       weight: 135,
       reps: 8,
       rpe: 9,
       partials: 4,
     );
-    final json = await BackupService(db).exportJson(now: DateTime(2026, 6, 1));
-    await db.close();
-    return json;
+    await sessions.deleteSet(sets.last.id);
+    await EquipmentBusyRepository(db).recordBusy('Bench Press', at: exportedAt);
+  }
+
+  Future<String> seedAndExport({bool uses45LbBarbell = false}) async {
+    final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+    try {
+      await seedWorkout(db, uses45LbBarbell: uses45LbBarbell);
+      return await BackupService(db).exportJson(now: exportedAt);
+    } finally {
+      await db.close();
+    }
   }
 
   test('round-trips all data through export then import', () async {
     final json = await seedAndExport();
+    final payload = jsonDecode(json) as Map<String, dynamic>;
+    final tables = payload['tables'] as Map<String, dynamic>;
+    expect(payload.keys, ['format', 'version', 'exportedAt', 'tables']);
+    expect(payload['format'], 'quadrille.backup');
+    expect(payload['version'], 2);
+    expect(payload['exportedAt'], '2026-06-01T12:00:00.000Z');
+    expect(tables.keys, [
+      'exercises',
+      'workoutTemplates',
+      'templateExercises',
+      'workoutSessions',
+      'sessionExercises',
+      'setEntries',
+      'equipmentBusyReports',
+      'appSettings',
+    ]);
 
-    final fresh = QuadrilleDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(fresh.close);
-    final summary = await BackupService(fresh).importJson(json);
+    final target = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(target.close);
+    await seedWorkout(target);
+    final backup = BackupService(target);
+    final summary = await backup.importJson(json);
 
     expect(summary.exercises, 1);
     expect(summary.templates, 1);
     expect(summary.sessions, 1);
-    // 3 placeholder set rows were pre-created from the template (1 logged).
+    // The input includes one logged set, one placeholder, and one tombstone.
     expect(summary.sets, 3);
 
-    final exercises = await ExerciseRepository(fresh).watchAll().first;
+    final restored =
+        jsonDecode(await backup.exportJson(now: exportedAt))
+            as Map<String, dynamic>;
+    final restoredTables = restored['tables'] as Map<String, dynamic>;
+    for (final entry in tables.entries) {
+      final rows = entry.value as List<dynamic>;
+      expect(rows, isNotEmpty);
+      expect(restoredTables[entry.key], unorderedEquals(rows));
+    }
+    final restoredSetRows = (restoredTables['setEntries'] as List<dynamic>)
+        .cast<Map<String, dynamic>>();
+    expect(
+      restoredSetRows.where((row) => row['deletedAt'] != null),
+      hasLength(1),
+    );
+
+    final exercises = await ExerciseRepository(target).watchAll().first;
     expect(exercises.single.name, 'Bench Press');
 
     final restoredGrid = await SessionRepository(
-      fresh,
-    ).readGrid((await fresh.select(fresh.workoutSessions).getSingle()).id);
+      target,
+    ).readGrid((await target.select(target.workoutSessions).getSingle()).id);
     final restoredSets = restoredGrid.single.sets;
     final logged = restoredSets.firstWhere((s) => s.weight != null);
     expect(logged.weight, 135);
@@ -109,7 +159,7 @@ void main() {
         final backup = BackupService(imported);
         await backup.importJson(jsonEncode(payload));
         // Apply the original rows to exercise the missing-field sync case too.
-        await WorkoutRowMerge(synced).apply(payload);
+        await WorkoutRows(synced).merge(payload);
         for (final db in [imported, synced]) {
           final sessions = SessionRepository(db);
           final session = (await sessions.watchActiveSession().first)!;
@@ -133,14 +183,14 @@ void main() {
     late Map<String, dynamic> payload;
     try {
       await sourceBackup.importJson(backup);
-      payload = await sourceBackup.exportSyncPayload();
+      payload = await WorkoutRows(source).exportSyncPayload();
     } finally {
       await source.close();
     }
 
     final target = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     addTearDown(target.close);
-    await WorkoutRowMerge(target).apply(payload);
+    await WorkoutRows(target).merge(payload);
 
     final sessions = SessionRepository(target);
     final session = (await sessions.watchActiveSession().first)!;
@@ -183,7 +233,8 @@ void main() {
           // Old backups predate the voice-cues preference.
           if (withSettings) {
             ((tables['appSettings'] as List<dynamic>).single
-                as Map<String, dynamic>).remove('voiceCuesEnabled');
+                    as Map<String, dynamic>)
+                .remove('voiceCuesEnabled');
           }
           if (!withSettings) tables.remove('appSettings');
           final backup = jsonEncode({
@@ -234,13 +285,34 @@ void main() {
           expect(exportedTables, contains('appSettings'));
           expect(exportedTables, isNot(contains('activeTimers')));
           expect(
-            (await BackupService(db).exportSyncPayload())['tables']
+            (await WorkoutRows(db).exportSyncPayload())['tables']
                 as Map<String, dynamic>,
             isNot(contains('appSettings')),
           );
         },
       );
     }
+  }
+
+  for (final settings in [null, const <Object>[]]) {
+    test('restore clears app settings when their list is $settings', () async {
+      final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      await SettingsRepository(db).update(defaultRestSeconds: 45);
+      final backup = BackupService(db);
+      await backup.importJson(
+        jsonEncode({
+          'format': 'quadrille.backup',
+          'version': 2,
+          'tables': {'appSettings': settings},
+        }),
+      );
+
+      final payload =
+          jsonDecode(await backup.exportJson(now: exportedAt))
+              as Map<String, dynamic>;
+      expect(payload['tables'], containsPair('appSettings', isEmpty));
+    });
   }
 
   test(

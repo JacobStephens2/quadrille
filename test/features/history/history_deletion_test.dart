@@ -2,11 +2,10 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/domain/enums.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/exercises/data/exercise_history_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -59,10 +58,10 @@ void main() {
         (await history.watchForName('Bench Press').first).stats.sessionCount,
         1,
       );
-      final backup = BackupService(db);
-      final stale = await backup.exportSyncPayload();
-      final replicaMerge = WorkoutRowMerge(replica);
-      await replicaMerge.apply(stale);
+      final workoutRows = WorkoutRows(db);
+      final stale = await workoutRows.exportSyncPayload();
+      final replicaRows = WorkoutRows(replica);
+      await replicaRows.merge(stale);
 
       expect(await sessions.deleteCompletedSession(id), isTrue);
 
@@ -72,7 +71,7 @@ void main() {
       expect(records.sessions, isEmpty);
       expect(records.stats.heaviestWeight, isNull);
       expect(await templates.watchTemplate(template).first, isNotNull);
-      final deleted = await backup.exportSyncPayload();
+      final deleted = await workoutRows.exportSyncPayload();
       final tables = deleted['tables'] as Map<String, dynamic>;
       for (final key in ['workoutSessions', 'sessionExercises', 'setEntries']) {
         final rows = (tables[key] as List).cast<Map<String, dynamic>>();
@@ -83,14 +82,13 @@ void main() {
           isTrue,
         );
       }
-      await replicaMerge.apply(deleted);
+      await replicaRows.merge(deleted);
       expect(await SessionRepository(replica).watchHistory().first, isEmpty);
       expect(await SessionRepository(replica).readGrid(id), isEmpty);
-      await WorkoutRowMerge(db).apply(stale);
+      await workoutRows.merge(stale);
       expect(await sessions.watchHistory().first, isEmpty);
       expect(await sessions.readGrid(id), isEmpty);
-      final retained =
-          (await backup.exportSyncPayload())['tables'] as Map<String, dynamic>;
+      final retained = await workoutRows.readTables();
       for (final key in ['workoutSessions', 'sessionExercises', 'setEntries']) {
         expect(
           (retained[key] as List).cast<Map<String, dynamic>>().every(
@@ -107,7 +105,7 @@ void main() {
     final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     final sessions = SessionRepository(db);
-    final backup = BackupService(db);
+    final workoutRows = WorkoutRows(db);
     final template = await TemplateRepository(
       db,
     ).createTemplate(name: 'Push A');
@@ -115,11 +113,11 @@ void main() {
       final id = await sessions.startFromTemplate(template);
       final startedSecond = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       await sessions.completeSession(id);
-      final stale = await backup.exportSyncPayload();
+      final stale = await workoutRows.exportSyncPayload();
       expect(await sessions.deleteCompletedSession(id), isTrue);
       final endedSecond = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       if (startedSecond != endedSecond) continue;
-      await WorkoutRowMerge(db).apply(stale);
+      await workoutRows.merge(stale);
       expect(
         await sessions.watchHistory().first,
         isEmpty,

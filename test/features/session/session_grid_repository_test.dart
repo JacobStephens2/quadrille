@@ -4,11 +4,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/domain/enums.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/session/domain/session_grid.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -478,8 +477,8 @@ void main() {
       await seed('previous', 1, completed: true);
       await sessions.saveSet('previous-1', weight: 70, reps: 10);
       await seed('current', 10);
-      final backup = BackupService(db);
-      final payload = await backup.exportSyncPayload();
+      final workoutRows = WorkoutRows(db);
+      final payload = await workoutRows.exportSyncPayload();
       final rows = payload['tables'] as Map<String, dynamic>;
       final stamp = DateTime(2027).millisecondsSinceEpoch;
       for (final row in rows['sessionExercises'] as List<dynamic>) {
@@ -502,7 +501,7 @@ void main() {
       }
       final observation = observe('current');
       final before = await observation.until((grid) => grid.isNotEmpty);
-      await WorkoutRowMerge(db).apply(payload);
+      await workoutRows.merge(payload);
       final after = await observation.until(
         (grid) => grid.single.exercise.displayName == 'Synced',
       );

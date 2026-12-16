@@ -1,9 +1,8 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
 import 'package:quadrille/features/templates/domain/template_exercise_draft.dart';
 
@@ -14,8 +13,7 @@ void main() {
       addTearDown(db.close);
       final templates = TemplateRepository(db);
       final sessions = SessionRepository(db);
-      final backup = BackupService(db);
-      final merge = WorkoutRowMerge(db);
+      final workoutRows = WorkoutRows(db);
       final templateId = await templates.createTemplate(name: 'Leg Day');
       await templates.addExercise(
         templateId,
@@ -27,7 +25,7 @@ void main() {
       );
       final sessionId = await sessions.startFromTemplate(templateId);
 
-      final legacy = await backup.exportSyncPayload();
+      final legacy = await workoutRows.exportSyncPayload();
       final tables =
           legacy['tables'] as Map<String, List<Map<String, dynamic>>>;
       final templateRow = tables['templateExercises']!.single;
@@ -38,7 +36,7 @@ void main() {
       }
       templateRow['notes'] = 'Edited on an older device';
       sessionRow['sessionNotes'] = 'Edited on an older device';
-      await merge.apply(legacy);
+      await workoutRows.merge(legacy);
 
       final template =
           (await templates.watchExercises(templateId).first).single;
@@ -53,7 +51,7 @@ void main() {
       for (final row in [templateRow, sessionRow]) {
         row['uses45LbBarbell'] = !choice;
       }
-      await merge.apply(legacy);
+      await workoutRows.merge(legacy);
       expect(
         (await templates.watchExercises(templateId).first)
             .single
@@ -70,7 +68,7 @@ void main() {
       }
       templateRow['notes'] = null;
       sessionRow['sessionNotes'] = null;
-      await merge.apply(legacy);
+      await workoutRows.merge(legacy);
 
       final clearedTemplate =
           (await templates.watchExercises(templateId).first).single;

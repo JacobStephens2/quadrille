@@ -2,10 +2,10 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/equipment/data/equipment_busy_repository.dart';
 import 'package:quadrille/features/equipment/domain/equipment_busy_history.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -49,17 +49,18 @@ void main() {
         'Bench',
         at: at.add(const Duration(hours: 1)),
       );
-      final snapshot = await BackupService(source).exportSyncPayload();
+      final sourceRows = WorkoutRows(source);
+      final snapshot = await sourceRows.exportSyncPayload();
 
-      final merge = WorkoutRowMerge(target);
-      await merge.apply(snapshot);
-      await merge.apply(snapshot);
+      final targetRows = WorkoutRows(target);
+      await targetRows.merge(snapshot);
+      await targetRows.merge(snapshot);
       var history = await targetReports.watchHistory('Bench').first;
       expect(history.reports, hasLength(2));
       expect(history.reports.map((r) => r.id), contains(id));
 
       await sourceReports.undo(id);
-      await merge.apply(await BackupService(source).exportSyncPayload());
+      await targetRows.merge(await sourceRows.exportSyncPayload());
       history = await targetReports.watchHistory('Bench').first;
       expect(history.reports, hasLength(1));
       expect(history.times.single.hour, 18);
@@ -80,10 +81,11 @@ void main() {
     () async {
       final reports = EquipmentBusyRepository(source);
       final id = await reports.recordBusy('Bench', at: at);
-      final snapshot = await BackupService(source).exportSyncPayload();
+      final sourceRows = WorkoutRows(source);
+      final snapshot = await sourceRows.exportSyncPayload();
       await reports.undo(id);
 
-      await WorkoutRowMerge(source).apply(snapshot);
+      await sourceRows.merge(snapshot);
 
       expect((await reports.watchHistory('Bench').first).reports, isEmpty);
     },
@@ -95,13 +97,13 @@ void main() {
       await EquipmentBusyRepository(
         source,
       ).recordBusy('Bench', at: DateTime.utc(2026, 11, 3, 1, 15));
-      final payload = await BackupService(source).exportSyncPayload();
+      final payload = await WorkoutRows(source).exportSyncPayload();
       // A device at UTC-5 observed this at 8:15 PM on Monday, not Tuesday.
       final tables = payload['tables'] as Map<String, dynamic>;
       final rows = tables['equipmentBusyReports'] as List<Map<String, dynamic>>;
       rows.single['utcOffsetMinutes'] = -300;
 
-      await WorkoutRowMerge(target).apply(payload);
+      await WorkoutRows(target).merge(payload);
 
       final history = await EquipmentBusyRepository(
         target,
