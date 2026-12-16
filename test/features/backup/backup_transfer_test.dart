@@ -5,6 +5,7 @@ import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/features/backup/backup_transfer.dart';
 import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/equipment/data/equipment_busy_repository.dart';
+import 'package:quadrille/features/settings/data/settings_repository.dart';
 
 import 'backup_transfer_fixture.dart';
 
@@ -340,16 +341,20 @@ void main() {
   test(
     'failed accepted replacement rolls back rows and settings, then permits retry',
     () async {
+      final targetSettings = SettingsRepository(fixture.a);
+      await targetSettings.update(defaultRestSeconds: 45);
+      await SettingsRepository(fixture.b).update(defaultRestSeconds: 75);
       fixture.platform.content = await BackupService(
         fixture.b,
       ).exportJson(now: fixture.now);
       final before = await BackupService(
         fixture.a,
       ).exportJson(now: fixture.now);
-      fixture.waits.failReplacement = true;
-      final result = await fixture.transfer.restore(
-        fixture.presentation.adapter,
-      );
+      final commit = fixture.waits.committing = TransferWait();
+      final pending = fixture.transfer.restore(fixture.presentation.adapter);
+      await commit.entered.future;
+      commit.completion.completeError(StateError('Disk full'));
+      final result = await pending;
       expect(result.status, BackupTransferStatus.failed);
       expect(result.error, isA<StateError>());
       expect(
@@ -360,11 +365,12 @@ void main() {
         'Import failed. Please try again.',
       ]);
       expect(fixture.transfer.isPending, isFalse);
-      fixture.waits.failReplacement = false;
+      fixture.waits.committing = null;
       expect(
         (await fixture.transfer.restore(fixture.presentation.adapter)).status,
         BackupTransferStatus.restored,
       );
+      expect((await targetSettings.read()).defaultRestSeconds, 75);
     },
   );
 

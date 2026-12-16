@@ -19,8 +19,6 @@ void main() {
   late WorkoutRows workoutRows;
   late _WorkoutTables local;
 
-  Future<_WorkoutTables> readTables() => workoutRows.readTables();
-
   setUp(() async {
     db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -45,7 +43,7 @@ void main() {
     await EquipmentBusyRepository(
       db,
     ).recordBusy('Bench', at: DateTime.utc(2026, 11, 2));
-    local = await readTables();
+    local = await workoutRows.readTables();
   });
 
   test('exports and merges all seven Workout tables and tombstones', () async {
@@ -79,6 +77,19 @@ void main() {
     );
   });
 
+  test('replacement rejects a sync envelope before clearing rows', () async {
+    final envelope = await workoutRows.exportSyncPayload();
+
+    // Bypass the static check to exercise rejection at the write boundary.
+    await expectLater(
+      db.transaction(() async {
+        await Function.apply(workoutRows.replace, [envelope]);
+      }),
+      throwsA(isA<TypeError>()),
+    );
+    expect(await workoutRows.readTables(), local);
+  });
+
   test('newer incoming edits win and older edits are ignored', () async {
     final catalog = local['exercises']!.single;
     final updatedAt = catalog['updatedAt'] as int;
@@ -89,7 +100,10 @@ void main() {
         ],
       },
     });
-    expect((await readTables())['exercises']!.single['name'], 'Updated');
+    expect(
+      (await workoutRows.readTables())['exercises']!.single['name'],
+      'Updated',
+    );
 
     await workoutRows.merge({
       'tables': {
@@ -98,7 +112,10 @@ void main() {
         ],
       },
     });
-    expect((await readTables())['exercises']!.single['name'], 'Updated');
+    expect(
+      (await workoutRows.readTables())['exercises']!.single['name'],
+      'Updated',
+    );
   });
 
   test('a newer deletion wins and stays stored after a stale edit', () async {
@@ -126,7 +143,8 @@ void main() {
       },
     });
     expect(
-      (await readTables())['templateExercises']!.single['deletedAt'],
+      (await workoutRows.readTables())['templateExercises']!
+          .single['deletedAt'],
       deletedAt,
     );
   });
@@ -155,7 +173,7 @@ void main() {
         },
       });
 
-      final merged = await readTables();
+      final merged = await workoutRows.readTables();
       expect(merged['exercises']!.single['name'], 'Barbell Bench Press');
       expect(merged['workoutTemplates']!.single['name'], 'Push A');
       expect(merged['setEntries'], unorderedEquals(local['setEntries']!));
@@ -209,7 +227,7 @@ void main() {
       };
       await workoutRows.merge(payload);
 
-      final merged = await readTables();
+      final merged = await workoutRows.readTables();
       expect(merged['workoutTemplates']!.single['name'], 'Push A');
       expect(merged['workoutSessions']!.single['name'], 'Monday');
       expect(merged['templateExercises'], local['templateExercises']);
@@ -217,7 +235,7 @@ void main() {
       expect(merged['setEntries'], unorderedEquals(local['setEntries']!));
 
       await workoutRows.merge(payload);
-      expect(await readTables(), merged);
+      expect(await workoutRows.readTables(), merged);
     },
   );
 
@@ -235,7 +253,7 @@ void main() {
       },
     });
 
-    final merged = await readTables();
+    final merged = await workoutRows.readTables();
     expect(merged['templateExercises']!.single['exerciseId'], isNull);
     expect(merged['workoutSessions']!.single['templateId'], isNull);
     expect(merged['sessionExercises'], local['sessionExercises']);
@@ -259,7 +277,10 @@ void main() {
         },
       });
 
-      expect((await readTables())['exercises']!.single['name'], 'Last edit');
+      expect(
+        (await workoutRows.readTables())['exercises']!.single['name'],
+        'Last edit',
+      );
     },
   );
 
@@ -300,7 +321,7 @@ void main() {
           ),
         ),
       );
-      expect(await readTables(), local);
+      expect(await workoutRows.readTables(), local);
 
       await workoutRows.merge({
         'tables': {
@@ -313,7 +334,7 @@ void main() {
         },
       });
       await emissions;
-      final sets = (await readTables())['setEntries']!;
+      final sets = (await workoutRows.readTables())['setEntries']!;
       expect(sets.firstWhere((row) => row['id'] == set['id'])['reps'], 9);
     },
   );

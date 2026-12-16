@@ -66,19 +66,17 @@ class BackupService {
       throw BackupFormatException('Unsupported backup version: $version.');
     }
     // v2 nests rows under "tables"; v1 had them at the top level.
-    final tables = decoded['tables'] is Map
-        ? (decoded['tables'] as Map).cast<String, dynamic>()
-        : decoded;
-    List<Map<String, dynamic>> list(String key) =>
-        (tables[key] as List? ?? const [])
-            .map((e) => (e as Map).cast<String, dynamic>())
-            .toList();
+    final tables = PayloadTables(
+      decoded['tables'] is Map
+          ? (decoded['tables'] as Map).cast<String, dynamic>()
+          : decoded,
+    );
 
     final summary = ImportSummary(
-      exercises: list(WorkoutRows.exercisesKey).length,
-      templates: list(WorkoutRows.templatesKey).length,
-      sessions: list(WorkoutRows.sessionsKey).length,
-      sets: list(WorkoutRows.setsKey).length,
+      exercises: tables.rows(WorkoutRows.exercisesKey).length,
+      templates: tables.rows(WorkoutRows.templatesKey).length,
+      sessions: tables.rows(WorkoutRows.sessionsKey).length,
+      sets: tables.rows(WorkoutRows.setsKey).length,
     );
 
     await _db.transaction(() async {
@@ -92,7 +90,7 @@ class BackupService {
 
       await _db.delete(_db.appSettingsTable).go();
       await _db.batch((batch) {
-        for (final row in list(_settingsKey)) {
+        for (final row in tables.rows(_settingsKey)) {
           batch.insert(
             _db.appSettingsTable,
             AppSettingsTableData.fromJson({'voiceCuesEnabled': true, ...row}),

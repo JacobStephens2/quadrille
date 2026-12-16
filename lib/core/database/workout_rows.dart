@@ -65,7 +65,9 @@ class WorkoutRows {
 
   /// Applies Workout row merge and completes after its transaction commits.
   Future<void> merge(Map<String, dynamic> payload) async {
-    final tables = (payload['tables'] as Map?)?.cast<String, dynamic>() ?? {};
+    final tables = PayloadTables(
+      (payload['tables'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
     await _db.transaction(() async {
       for (final table in _tables) {
         await table.merge(_db, tables);
@@ -74,7 +76,7 @@ class WorkoutRows {
   }
 
   /// Replaces Workout rows in the caller's transaction on this database.
-  Future<void> replace(Map<String, dynamic> tables) async {
+  Future<void> replace(PayloadTables tables) async {
     await clear();
     await _db.batch((batch) {
       for (final table in _tables) {
@@ -91,13 +93,27 @@ class WorkoutRows {
   }
 }
 
+/// The table lists inside a row payload, after its envelope is handled.
+class PayloadTables {
+  const PayloadTables(this._tables);
+
+  final Map<String, dynamic> _tables;
+
+  bool containsKey(String key) => _tables.containsKey(key);
+
+  Iterable<Map<String, dynamic>> rows(String key) =>
+      (_tables[key] as List? ?? const []).map(
+        (row) => (row as Map).cast<String, dynamic>(),
+      );
+}
+
 abstract class _WorkoutTable {
   const _WorkoutTable(this.key);
   final String key;
 
   Future<List<Map<String, dynamic>>> read(QuadrilleDatabase db);
-  Future<void> merge(QuadrilleDatabase db, Map<String, dynamic> tables);
-  void insertReplacement(Batch batch, Map<String, dynamic> tables);
+  Future<void> merge(QuadrilleDatabase db, PayloadTables tables);
+  void insertReplacement(Batch batch, PayloadTables tables);
   Future<void> clear(QuadrilleDatabase db);
 }
 
@@ -121,24 +137,19 @@ class _DriftWorkoutTable<T extends Table, D extends DataClass>
     for (final row in await db.select(table).get()) row.toJson(),
   ];
 
-  List<Map<String, dynamic>> _rowsFrom(Map<String, dynamic> tables) =>
-      (tables[key] as List? ?? const [])
-          .map((row) => (row as Map).cast<String, dynamic>())
-          .toList();
-
   @override
   Future<void> clear(QuadrilleDatabase db) => db.delete(table).go();
 
   @override
-  void insertReplacement(Batch batch, Map<String, dynamic> tables) {
-    for (final row in _rowsFrom(tables)) {
+  void insertReplacement(Batch batch, PayloadTables tables) {
+    for (final row in tables.rows(key)) {
       batch.insert(table, decode(row), mode: InsertMode.insertOrReplace);
     }
   }
 
   @override
-  Future<void> merge(QuadrilleDatabase db, Map<String, dynamic> tables) async {
-    final incoming = _rowsFrom(tables);
+  Future<void> merge(QuadrilleDatabase db, PayloadTables tables) async {
+    final incoming = tables.rows(key).toList();
     if (incoming.isEmpty) return;
 
     // Keep the original local rows for all comparisons, including repeated IDs.
