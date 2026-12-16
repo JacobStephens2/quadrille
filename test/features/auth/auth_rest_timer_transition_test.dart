@@ -12,6 +12,7 @@ import 'package:http/testing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:quadrille/core/audio/rest_voice_player.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/auth/data/auth_api.dart';
@@ -20,7 +21,6 @@ import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/push/push_providers.dart';
 import 'package:quadrille/features/push/web_push_client.dart';
 import 'package:quadrille/features/push/web_push_service.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/watch/watch_providers.dart';
 
@@ -155,8 +155,8 @@ void main() {
         restVoicePlayerProvider.overrideWith(
           (_) => RestVoicePlayer(createPlayer: () => audio),
         ),
-        adoptionWorkoutRowMergeProvider.overrideWith(
-          (ref, profile) => WorkoutRowMerge(databases[profile]!),
+        adoptionWorkoutRowsProvider.overrideWith(
+          (ref, profile) => WorkoutRows(databases[profile]!),
         ),
         databaseProvider.overrideWith(
           (ref) => databases[ref.watch(currentProfileProvider)]!,

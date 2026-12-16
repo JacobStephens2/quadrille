@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/notifications/notification_service.dart';
 import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/features/auth/auth_controller.dart';
@@ -15,7 +16,6 @@ import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/auth/data/profile_store.dart';
 import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 
 import '../timer/voice_audio_fixture.dart';
@@ -78,8 +78,8 @@ void main() {
         profileStoreProvider.overrideWithValue(AdoptionProfiles()),
         silentVoiceAudio,
         notificationServiceProvider.overrideWithValue(_NoopNotifications()),
-        adoptionWorkoutRowMergeProvider.overrideWith(
-          (ref, profile) => WorkoutRowMerge(databases[profile]!),
+        adoptionWorkoutRowsProvider.overrideWith(
+          (ref, profile) => WorkoutRows(databases[profile]!),
         ),
         databaseProvider.overrideWith(
           (ref) => databases[ref.watch(currentProfileProvider)]!,

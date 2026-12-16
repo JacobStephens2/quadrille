@@ -15,18 +15,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/core/notifications/notification_service.dart';
 import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/auth/data/profile_store.dart';
 import 'package:quadrille/features/auth/data/token_store.dart';
-import 'package:quadrille/features/backup/data/backup_service.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
 import 'package:quadrille/features/settings/presentation/settings_screen.dart';
-import 'package:quadrille/features/sync/data/workout_row_merge.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
 
 import '../timer/voice_audio_fixture.dart';
@@ -172,8 +171,8 @@ void main() {
         profileStoreProvider.overrideWithValue(profiles),
         silentVoiceAudio,
         notificationServiceProvider.overrideWithValue(_NoopNotifications()),
-        adoptionWorkoutRowMergeProvider.overrideWith(
-          (ref, profile) => WorkoutRowMerge(databases[profile]!),
+        adoptionWorkoutRowsProvider.overrideWith(
+          (ref, profile) => WorkoutRows(databases[profile]!),
         ),
         databaseProvider.overrideWith(
           (ref) => databases[ref.watch(currentProfileProvider)]!,
@@ -206,7 +205,7 @@ void main() {
   test('a delayed A download leaves replacement profile B unchanged', () async {
     final source = databases[userProfileName('a')]!;
     await ExerciseRepository(source).create(name: 'Account A workout data');
-    final payload = await BackupService(source).exportSyncPayload();
+    final payload = await WorkoutRows(source).exportSyncPayload();
     final entered = Completer<void>();
     final remote = Completer<http.Response>();
     syncRequest = (_) {
@@ -440,7 +439,7 @@ void main() {
     'a switch during merge allows only the original transaction to finish',
     () async {
       await ExerciseRepository(db('b')).create(name: 'Cloud lift');
-      final payload = await BackupService(db('b')).exportSyncPayload();
+      final payload = await WorkoutRows(db('b')).exportSyncPayload();
       final gate = PendingCall();
       waits['a']!.committing = gate;
       syncRequest = (_) async =>
@@ -464,7 +463,7 @@ void main() {
     () async {
       await ExerciseRepository(db('a')).create(name: 'Local lift');
       await ExerciseRepository(db('b')).create(name: 'Remote lift');
-      final payload = await BackupService(db('b')).exportSyncPayload();
+      final payload = await WorkoutRows(db('b')).exportSyncPayload();
       await SettingsRepository(db('a')).update(autoSync: false);
       final entered = Completer<void>();
       final remote = Completer<http.Response>();

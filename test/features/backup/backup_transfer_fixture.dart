@@ -26,7 +26,6 @@ class TransferDatabaseWaits extends QueryInterceptor {
   TransferWait? acquiring;
   TransferWait? deleting;
   TransferWait? committing;
-  bool failReplacement = false;
 
   @override
   Future<bool> ensureOpen(
@@ -55,15 +54,6 @@ class TransferDatabaseWaits extends QueryInterceptor {
   ) async {
     await deleting?.wait();
     return super.runDelete(executor, statement, args);
-  }
-
-  @override
-  Future<void> runBatched(
-    QueryExecutor executor,
-    BatchedStatements statements,
-  ) async {
-    if (failReplacement) throw StateError('Disk full');
-    return super.runBatched(executor, statements);
   }
 
   @override

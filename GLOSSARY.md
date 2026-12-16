@@ -32,6 +32,14 @@ profile. One action retains its owner throughout and becomes obsolete when
 its ownership generation changes. Device settings, credentials, and Rest
 timers are excluded from the payload.
 
+## Workout rows
+
+The Local profile records for Exercises, workout templates, workout sessions,
+their exercise and Set entry rows, and Equipment busy reports, including
+tombstones. Backup transfer, Account sync, and guest adoption share this row
+payload. App settings belong to the full backup only, and Rest timers stay
+with the Local profile.
+
 ## Workout row merge
 
 The transaction that reconciles a workout payload into one captured Local

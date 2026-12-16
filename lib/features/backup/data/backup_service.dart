@@ -3,24 +3,17 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/database/workout_rows.dart';
 
-/// Versioned JSON export/import of user data — a local backup the user controls
-/// and the cloud-sync payload.
-///
-/// Two scopes:
-/// * [exportJson] / [importJson] — full backup (includes app_settings),
-///   restore is a wipe-and-replace.
-/// * [exportSyncPayload] exports only workout tables for Account sync and
-///   guest adoption. Tombstones (`deletedAt`) carry deletions.
-///
-/// Payload v2 shape: `{format, version: 2, tables: {tableKey: [rows]}}`.
+/// Exports and restores full backups and clears adopted guest profiles.
 class BackupService {
-  BackupService(this._db, {this.onRestTimerWipe});
+  BackupService(this._db, {this.onRestTimerWipe})
+    : _workoutRows = WorkoutRows(_db);
 
-  static const String formatTag = 'quadrille.backup';
-  static const int formatVersion = 2;
+  static const _settingsKey = 'appSettings';
 
   final QuadrilleDatabase _db;
+  final WorkoutRows _workoutRows;
 
   /// Queues the Rest timer alert cancel and watch clear for [wipeAllData].
   /// Invoked synchronously, before that wipe waits on the database, so the
@@ -39,49 +32,15 @@ class BackupService {
   // ---- export ----
 
   Future<String> exportJson({required DateTime now}) async {
+    final tables = await _workoutRows.readTables();
+    final settings = await _db.select(_db.appSettingsTable).get();
+    tables[_settingsKey] = [for (final row in settings) row.toJson()];
     return const JsonEncoder.withIndent('  ').convert({
-      'format': formatTag,
-      'version': formatVersion,
+      'format': WorkoutRows.formatTag,
+      'version': WorkoutRows.formatVersion,
       'exportedAt': now.toUtc().toIso8601String(),
-      'tables': await _exportTables(forSync: false),
+      'tables': tables,
     });
-  }
-
-  /// The sync-scoped payload: workout tables only (no app_settings, so sync
-  /// credentials / device prefs never propagate across devices).
-  Future<Map<String, dynamic>> exportSyncPayload() async {
-    return {
-      'format': formatTag,
-      'version': formatVersion,
-      'tables': await _exportTables(forSync: true),
-    };
-  }
-
-  Future<Map<String, List<Map<String, dynamic>>>> _exportTables({
-    required bool forSync,
-  }) async {
-    Future<List<Map<String, dynamic>>> rows<T extends Table, D>(
-      TableInfo<T, D> table,
-    ) async {
-      final data = await _db.select(table).get();
-      return data
-          .map((r) => (r as dynamic).toJson() as Map<String, dynamic>)
-          .toList();
-    }
-
-    final tables = <String, List<Map<String, dynamic>>>{
-      'exercises': await rows(_db.exercises),
-      'workoutTemplates': await rows(_db.workoutTemplates),
-      'templateExercises': await rows(_db.templateExercises),
-      'workoutSessions': await rows(_db.workoutSessions),
-      'sessionExercises': await rows(_db.sessionExercises),
-      'setEntries': await rows(_db.setEntries),
-      'equipmentBusyReports': await rows(_db.equipmentBusyReports),
-    };
-    if (!forSync) {
-      tables['appSettings'] = await rows(_db.appSettingsTable);
-    }
-    return tables;
   }
 
   // ---- full restore (wipe + replace) ----
@@ -99,26 +58,25 @@ class BackupService {
     if (decoded is! Map<String, dynamic>) {
       throw const BackupFormatException('Unexpected backup structure.');
     }
-    if (decoded['format'] != formatTag) {
+    if (decoded['format'] != WorkoutRows.formatTag) {
       throw const BackupFormatException('Not a Quadrille backup file.');
     }
     final version = decoded['version'];
-    if (version is! int || version > formatVersion) {
+    if (version is! int || version > WorkoutRows.formatVersion) {
       throw BackupFormatException('Unsupported backup version: $version.');
     }
     // v2 nests rows under "tables"; v1 had them at the top level.
-    final tables = decoded['tables'] is Map
-        ? (decoded['tables'] as Map).cast<String, dynamic>()
-        : decoded;
-    List<Map<String, dynamic>> list(String key) => (tables[key] as List? ?? const [])
-        .map((e) => (e as Map).cast<String, dynamic>())
-        .toList();
+    final tables = PayloadTables(
+      decoded['tables'] is Map
+          ? (decoded['tables'] as Map).cast<String, dynamic>()
+          : decoded,
+    );
 
     final summary = ImportSummary(
-      exercises: list('exercises').length,
-      templates: list('workoutTemplates').length,
-      sessions: list('workoutSessions').length,
-      sets: list('setEntries').length,
+      exercises: tables.rows(WorkoutRows.exercisesKey).length,
+      templates: tables.rows(WorkoutRows.templatesKey).length,
+      sessions: tables.rows(WorkoutRows.sessionsKey).length,
+      sets: tables.rows(WorkoutRows.setsKey).length,
     );
 
     await _db.transaction(() async {
@@ -127,51 +85,17 @@ class BackupService {
       if (isEligible != null && !isEligible()) {
         throw const BackupRestoreSuperseded();
       }
-      await _db.delete(_db.equipmentBusyReports).go();
-      await _db.delete(_db.setEntries).go();
-      await _db.delete(_db.sessionExercises).go();
-      await _db.delete(_db.workoutSessions).go();
-      await _db.delete(_db.templateExercises).go();
-      await _db.delete(_db.workoutTemplates).go();
-      await _db.delete(_db.exercises).go();
-      if (tables.containsKey('appSettings')) {
-        await _db.delete(_db.appSettingsTable).go();
-      }
+      await _workoutRows.replace(tables);
+      if (!tables.containsKey(_settingsKey)) return;
+
+      await _db.delete(_db.appSettingsTable).go();
       await _db.batch((batch) {
-        for (final r in list('exercises')) {
-          batch.insert(_db.exercises, Exercise.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('workoutTemplates')) {
-          batch.insert(_db.workoutTemplates, WorkoutTemplate.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('templateExercises')) {
-          batch.insert(_db.templateExercises, TemplateExercise.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('workoutSessions')) {
-          batch.insert(_db.workoutSessions, WorkoutSession.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('sessionExercises')) {
-          batch.insert(_db.sessionExercises, SessionExercise.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('setEntries')) {
-          batch.insert(_db.setEntries, SetEntry.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('equipmentBusyReports')) {
-          batch.insert(_db.equipmentBusyReports, EquipmentBusyReport.fromJson(r),
-              mode: InsertMode.insertOrReplace);
-        }
-        for (final r in list('appSettings')) {
-          batch.insert(_db.appSettingsTable, AppSettingsTableData.fromJson({
-            'voiceCuesEnabled': true,
-            ...r,
-          }),
-              mode: InsertMode.insertOrReplace);
+        for (final row in tables.rows(_settingsKey)) {
+          batch.insert(
+            _db.appSettingsTable,
+            AppSettingsTableData.fromJson({'voiceCuesEnabled': true, ...row}),
+            mode: InsertMode.insertOrReplace,
+          );
         }
       });
     });
@@ -193,13 +117,7 @@ class BackupService {
     _restTimerCleared = onRestTimerWipe?.call() ?? Future<void>.value();
     _db.retireTimerGeneration();
     await _db.transaction(() async {
-      await _db.delete(_db.equipmentBusyReports).go();
-      await _db.delete(_db.setEntries).go();
-      await _db.delete(_db.sessionExercises).go();
-      await _db.delete(_db.workoutSessions).go();
-      await _db.delete(_db.templateExercises).go();
-      await _db.delete(_db.workoutTemplates).go();
-      await _db.delete(_db.exercises).go();
+      await _workoutRows.clear();
       await _db.delete(_db.activeTimers).go();
     });
   }
