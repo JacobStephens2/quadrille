@@ -15,9 +15,10 @@ abstract interface class WebPushService {
   /// [stillOwned] is checked before subscription work and immediately before
   /// submitting `/push/schedule`. When it returns false, scheduling is skipped
   /// so a retired or superseded command cannot publish a push under the wrong
-  /// account or after dismissal. A submission that loses ownership while the
-  /// request is in flight is cancelled before this call returns, unless a
-  /// newer command already owns the schedule.
+  /// account or after dismissal. A submission already in flight is left for
+  /// [cancel]. [cancel] waits for it, and only the outgoing session may call
+  /// [cancel]: this callback is also false for a same-profile refresh and for
+  /// a session that now belongs to the incoming account.
   Future<void> scheduleRest({
     required String endpoint,
     required String accountId,

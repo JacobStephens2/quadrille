@@ -12,6 +12,29 @@
 
 const REST_TAG = 'quadrille-rest';
 
+// showNotification resolves after the notification exists. A cancel that
+// arrives before that must close the outgoing body and leave a newer schedule.
+let restGeneration = 0;
+let restShown = Promise.resolve();
+
+function restGenerationOf(notification) {
+  const data = notification.data;
+  if (!data || typeof data.restGeneration !== 'number') return null;
+  return data.restGeneration;
+}
+
+function closeRestThrough(generation) {
+  return self.registration
+    .getNotifications({ tag: REST_TAG, includeTriggered: true })
+    .then((list) => {
+      list.forEach((notification) => {
+        const owned = restGenerationOf(notification);
+        if (owned === null || owned <= generation) notification.close();
+      });
+    })
+    .catch(() => {});
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
@@ -19,21 +42,27 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'scheduleRest') {
     if (!('TimestampTrigger' in self)) return; // page timer covers this browser
+    const generation = ++restGeneration;
     const options = {
       body: data.body,
       tag: REST_TAG,
       renotify: true,
       requireInteraction: false,
       showTrigger: new TimestampTrigger(data.timestamp),
+      data: { restGeneration: generation },
     };
-    event.waitUntil(self.registration.showNotification(data.title, options));
-  } else if (data.type === 'cancelRest') {
+    const shown = self.registration.showNotification(data.title, options);
+    restShown = shown.catch(() => {});
     event.waitUntil(
-      self.registration
-        .getNotifications({ tag: REST_TAG, includeTriggered: true })
-        .then((list) => list.forEach((n) => n.close()))
-        .catch(() => {})
+      shown.then(() => {
+        if (generation !== restGeneration) return closeRestThrough(generation);
+      })
     );
+  } else if (data.type === 'cancelRest') {
+    const pending = restShown;
+    const cancelled = restGeneration;
+    restGeneration += 1;
+    event.waitUntil(pending.then(() => closeRestThrough(cancelled)));
   }
 });
 

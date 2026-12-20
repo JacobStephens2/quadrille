@@ -211,7 +211,7 @@ void main() {
   }
 
   test(
-    'scheduleRest cancels a submission that loses ownership before it finishes',
+    'scheduleRest does not cancel a submission when stillOwned becomes false',
     () async {
       final entered = Completer<void>();
       final release = Completer<void>();
@@ -250,8 +250,8 @@ void main() {
       release.complete();
       await pending;
 
-      expect(completed.map((request) => request.method), ['POST', 'POST']);
-      expect(completed.last.url.path, '/api/push/cancel');
+      expect(completed.map((request) => request.method), ['POST']);
+      expect(completed.single.url.path, '/api/push/schedule');
     },
   );
 

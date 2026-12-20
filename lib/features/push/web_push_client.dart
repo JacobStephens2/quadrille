@@ -48,8 +48,11 @@ class WebPushSubscriptionClient implements WebPushService {
   int _registrationEpoch = 0;
 
   /// Bumped by each owned [scheduleRest]. A slow `/push/schedule` must not
-  /// finish after a newer command, and one that loses ownership is cancelled
-  /// before anything else submits.
+  /// finish after a newer schedule. [cancel] waits on the same slot so it
+  /// cannot land before that submission. Losing [stillOwned] skips a
+  /// submission that has not been sent; it does not cancel one already
+  /// accepted, because this callback is also false when the outgoing session
+  /// no longer authorizes the account.
   int _scheduleEpoch = 0;
   Future<void> _scheduleSlot = Future<void>.value();
 
@@ -100,12 +103,6 @@ class WebPushSubscriptionClient implements WebPushService {
             'body': body,
           }),
         );
-        // [cancel] from a newer profile must not be what clears this push:
-        // that session may belong to someone else. Undo only while this
-        // submission is still the latest one.
-        if (epoch == _scheduleEpoch && stillOwned != null && !stillOwned()) {
-          await _postCancel(endpoint);
-        }
       });
     } catch (_) {
       /* best-effort; in-page timer / SW trigger still cover it */

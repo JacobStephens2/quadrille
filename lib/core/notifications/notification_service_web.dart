@@ -19,9 +19,18 @@ class _WebNotificationService implements NotificationService {
   final _voice = RestVoicePlayer();
   final _arming = WebRestAlertArming();
   web.ServiceWorkerRegistration? _registration;
+  web.Notification? _pageNotification;
   static const String _tag = 'quadrille-rest';
 
+  void _closePageNotification() {
+    final shown = _pageNotification;
+    _pageNotification = null;
+    shown?.close();
+  }
+
   void _disarm() {
+    // The page constructor is not in the service worker's notification list.
+    _closePageNotification();
     _registration?.active?.postMessage({'type': 'cancelRest'}.jsify());
   }
 
@@ -84,8 +93,12 @@ class _WebNotificationService implements NotificationService {
 
   void _show(String title, String body, bool voiceCuesEnabled) {
     if (voiceCuesEnabled) unawaited(_voice.play(RestVoiceCue.complete));
+    _closePageNotification();
     if (web.Notification.permission != 'granted') return;
-    web.Notification(title, web.NotificationOptions(body: body, tag: _tag));
+    _pageNotification = web.Notification(
+      title,
+      web.NotificationOptions(body: body, tag: _tag),
+    );
   }
 
   @override
