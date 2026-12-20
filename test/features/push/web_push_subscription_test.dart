@@ -186,4 +186,176 @@ void main() {
       expect(methods.where((method) => method == 'PUT'), hasLength(1));
     },
   );
+
+  Future<WebPushSubscriptionClient> subscribedClient({
+    required Future<http.Response> Function(http.Request request) handler,
+  }) async {
+    final client = WebPushSubscriptionClient(
+      browser: _Browser(
+        const BrowserPushSubscription(
+          endpoint: _browserEndpoint,
+          p256dh: 'browser-p256dh',
+          auth: 'browser-auth',
+        ),
+      ),
+      httpClient: MockClient(handler),
+    );
+    await client.scheduleRest(
+      endpoint: _api,
+      accountId: 'account-a',
+      endsAt: DateTime.utc(2026, 11, 22, 12),
+      title: 'Rest complete',
+      body: 'Next: Bench',
+    );
+    return client;
+  }
+
+  test(
+    'scheduleRest cancels a submission that loses ownership before it finishes',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final completed = <http.Request>[];
+      var pauseSchedule = false;
+      var owned = true;
+      final client = await subscribedClient(
+        handler: (request) async {
+          if (pauseSchedule &&
+              request.method == 'POST' &&
+              request.url.path == '/api/push/schedule' &&
+              !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+          completed.add(request);
+          if (request.url.path == '/api/push/key') {
+            return http.Response(jsonEncode(_keyBody()), 200);
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      pauseSchedule = true;
+      completed.clear();
+
+      final pending = client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 5),
+        title: 'Rest complete',
+        body: 'Next: Private',
+        stillOwned: () => owned,
+      );
+      await entered.future;
+      owned = false;
+      release.complete();
+      await pending;
+
+      expect(completed.map((request) => request.method), ['POST', 'POST']);
+      expect(completed.last.url.path, '/api/push/cancel');
+    },
+  );
+
+  test(
+    'a stale scheduleRest does not finish after the current schedule',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final completed = <http.Request>[];
+      var pauseSchedule = false;
+      final client = await subscribedClient(
+        handler: (request) async {
+          if (pauseSchedule &&
+              request.method == 'POST' &&
+              request.url.path == '/api/push/schedule' &&
+              !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+          completed.add(request);
+          if (request.url.path == '/api/push/key') {
+            return http.Response(jsonEncode(_keyBody()), 200);
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      pauseSchedule = true;
+      completed.clear();
+
+      final stale = client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 5),
+        title: 'Rest complete',
+        body: 'Next: Stale',
+        stillOwned: () => true,
+      );
+      await entered.future;
+      final current = client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 6),
+        title: 'Rest complete',
+        body: 'Next: Current',
+        stillOwned: () => true,
+      );
+      await pumpEventQueue();
+      release.complete();
+      await Future.wait([stale, current]);
+
+      final schedules = completed.where(
+        (request) =>
+            request.method == 'POST' &&
+            request.url.path == '/api/push/schedule',
+      );
+      expect(
+        jsonDecode(schedules.last.body),
+        containsPair('body', 'Next: Current'),
+      );
+    },
+  );
+
+  test(
+    'cancel during an in-flight scheduleRest finishes after that submission',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final completed = <http.Request>[];
+      var pauseSchedule = false;
+      final client = await subscribedClient(
+        handler: (request) async {
+          if (pauseSchedule &&
+              request.method == 'POST' &&
+              request.url.path == '/api/push/schedule' &&
+              !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+          completed.add(request);
+          if (request.url.path == '/api/push/key') {
+            return http.Response(jsonEncode(_keyBody()), 200);
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      pauseSchedule = true;
+      completed.clear();
+
+      final pending = client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 5),
+        title: 'Rest complete',
+        body: 'Next: Private',
+        stillOwned: () => true,
+      );
+      await entered.future;
+      final cancelling = client.cancel(endpoint: _api);
+      await pumpEventQueue();
+      release.complete();
+      await Future.wait([pending, cancelling]);
+
+      expect(completed.last.method, 'POST');
+      expect(completed.last.url.path, '/api/push/cancel');
+    },
+  );
 }

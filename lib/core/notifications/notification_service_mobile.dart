@@ -22,8 +22,21 @@ class _MobileNotificationService implements NotificationService {
   // Monotonic epoch incremented on each owned schedule/cancel so stale calls
   // exit after awaits instead of issuing outdated platform operations.
   int _epoch = 0;
+  // One platform arm or cancel at a time. A slow show/zonedSchedule must not
+  // finish after a newer command, and an arm that loses ownership is cleared
+  // before anything else touches the shared slot.
+  Future<void> _slot = Future<void>.value();
   static const int _notificationId = 1001;
   static const String _channelId = 'rest_timer';
+
+  Future<void> _holdSlot(Future<void> Function() action) {
+    final result = _slot.then((_) => action());
+    _slot = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  bool _current(int epoch, bool Function()? stillOwned) =>
+      epoch == _epoch && (stillOwned == null || stillOwned());
 
   Future<void> _ensureInit() async {
     if (_initialized) return;
@@ -79,9 +92,7 @@ class _MobileNotificationService implements NotificationService {
     if (stillOwned != null && !stillOwned()) return;
     final epoch = ++_epoch;
     await _ensureInit();
-    if (epoch != _epoch || (stillOwned != null && !stillOwned())) return;
-    await _plugin.cancel(id: _notificationId);
-    if (epoch != _epoch || (stillOwned != null && !stillOwned())) return;
+    if (!_current(epoch, stillOwned)) return;
 
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -101,24 +112,35 @@ class _MobileNotificationService implements NotificationService {
       ),
     );
 
-    final when = tz.TZDateTime.from(endsAt, tz.local);
-    if (!when.isAfter(tz.TZDateTime.now(tz.local))) {
-      await _plugin.show(
-        id: _notificationId,
-        title: title,
-        body: body,
-        notificationDetails: details,
-      );
-      return;
-    }
-    await _plugin.zonedSchedule(
-      id: _notificationId,
-      title: title,
-      body: body,
-      scheduledDate: when,
-      notificationDetails: details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-    );
+    await _holdSlot(() async {
+      if (!_current(epoch, stillOwned)) return;
+      await _plugin.cancel(id: _notificationId);
+      if (!_current(epoch, stillOwned)) return;
+      final when = tz.TZDateTime.from(endsAt, tz.local);
+      if (!when.isAfter(tz.TZDateTime.now(tz.local))) {
+        await _plugin.show(
+          id: _notificationId,
+          title: title,
+          body: body,
+          notificationDetails: details,
+        );
+      } else {
+        await _plugin.zonedSchedule(
+          id: _notificationId,
+          title: title,
+          body: body,
+          scheduledDate: when,
+          notificationDetails: details,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+      }
+      // Public cancel refuses once ownership is gone so it cannot clear the
+      // current profile. This undo runs only while this arm is still the
+      // latest one, before the slot is released.
+      if (epoch == _epoch && stillOwned != null && !stillOwned()) {
+        await _plugin.cancel(id: _notificationId);
+      }
+    });
   }
 
   @override
@@ -126,7 +148,10 @@ class _MobileNotificationService implements NotificationService {
     if (stillOwned != null && !stillOwned()) return;
     final epoch = ++_epoch;
     await _ensureInit();
-    if (epoch != _epoch || (stillOwned != null && !stillOwned())) return;
-    await _plugin.cancel(id: _notificationId);
+    if (!_current(epoch, stillOwned)) return;
+    await _holdSlot(() async {
+      if (!_current(epoch, stillOwned)) return;
+      await _plugin.cancel(id: _notificationId);
+    });
   }
 }

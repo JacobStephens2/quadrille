@@ -20,7 +20,9 @@ abstract interface class NotificationService {
   /// checked before this call takes the shared slot and again immediately
   /// before the alert is armed. When it returns false, the slot is left alone
   /// so a profile switch during this call cannot clear or replace the current
-  /// profile's alert.
+  /// profile's alert. An arm that loses ownership while the platform call is
+  /// in flight is removed before this call returns, unless a newer command
+  /// already owns the slot.
   Future<void> scheduleRestComplete({
     required DateTime endsAt,
     required String title,

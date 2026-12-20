@@ -23,6 +23,10 @@ class _NotificationChannelHarness {
   );
 
   final calls = <MethodCall>[];
+
+  /// Platform work in the order it finished. A slow call can finish after a
+  /// newer one that started later; the finished order is the slot's result.
+  final completed = <MethodCall>[];
   final _gates = <String, _MethodGate>{};
 
   void attach() {
@@ -48,6 +52,7 @@ class _NotificationChannelHarness {
     calls.add(call);
     final gate = _gates.remove(call.method);
     if (gate != null) await gate.wait();
+    completed.add(call);
     return call.method == 'initialize' ? true : null;
   }
 }
@@ -61,6 +66,26 @@ Future<void> _expectSuperseded(
   final gate = channel.pauseNext(boundary);
   final stale = runStale();
   await gate.entered.future;
+
+  // Cancel holds the shared slot, so the newer command cannot finish its
+  // platform calls until this one leaves cancel. Releasing first keeps the
+  // stale cancel from being the call that lands last.
+  if (boundary == 'cancel') {
+    final current = supersede();
+    await pumpEventQueue();
+    gate.completion.complete();
+    await Future.wait([stale, current]);
+    final staleArms = channel.completed.where((call) {
+      if (call.method != 'show' && call.method != 'zonedSchedule') {
+        return false;
+      }
+      final arguments = call.arguments;
+      return arguments is Map<dynamic, dynamic> &&
+          arguments['body'] == 'Next: Stale';
+    });
+    expect(staleArms, isEmpty);
+    return;
+  }
 
   await supersede();
   channel.calls.clear();
@@ -311,4 +336,115 @@ void main() {
       expect(channel.calls.map((c) => c.method), ['initialize', 'cancel']);
     },
   );
+
+  test(
+    'a stale scheduleRestComplete paused in cancel does not clear the current alert',
+    () async {
+      final service = mobile.createNotificationService();
+      final gate = channel.pauseNext('cancel');
+      final stale = service.scheduleRestComplete(
+        endsAt: DateTime(2100),
+        title: 'Rest complete',
+        body: 'Next: Stale',
+      );
+      await gate.entered.future;
+      final current = service.scheduleRestComplete(
+        endsAt: DateTime(2100, 1, 2),
+        title: 'Rest complete',
+        body: 'Next: Current',
+      );
+      await pumpEventQueue();
+      gate.completion.complete();
+      await Future.wait([stale, current]);
+
+      final arguments = channel.completed
+          .lastWhere((call) => call.method == 'zonedSchedule')
+          .arguments;
+      expect((arguments as Map<dynamic, dynamic>)['body'], 'Next: Current');
+      expect(channel.completed.last.method, 'zonedSchedule');
+    },
+  );
+
+  for (final immediate in [false, true]) {
+    final arm = immediate ? 'show' : 'zonedSchedule';
+    final label = immediate ? 'immediate' : 'scheduled';
+
+    test(
+      '$label scheduleRestComplete removes the alert when stillOwned becomes false during $arm',
+      () async {
+        final service = mobile.createNotificationService();
+        final gate = channel.pauseNext(arm);
+        var owned = true;
+        final scheduling = service.scheduleRestComplete(
+          endsAt: immediate ? DateTime(2000) : DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Stale',
+          stillOwned: () => owned,
+        );
+        await gate.entered.future;
+        owned = false;
+        gate.completion.complete();
+        await scheduling;
+
+        expect(channel.completed.map((call) => call.method), [
+          'initialize',
+          'cancel',
+          arm,
+          'cancel',
+        ]);
+      },
+    );
+
+    test(
+      '$label scheduleRestComplete superseded during $arm leaves the current alert last',
+      () async {
+        final service = mobile.createNotificationService();
+        final gate = channel.pauseNext(arm);
+        final stale = service.scheduleRestComplete(
+          endsAt: immediate ? DateTime(2000) : DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Stale',
+          stillOwned: () => true,
+        );
+        await gate.entered.future;
+
+        final current = service.scheduleRestComplete(
+          endsAt: immediate ? DateTime(2000, 1, 2) : DateTime(2100, 1, 2),
+          title: 'Rest complete',
+          body: 'Next: Current',
+          stillOwned: () => true,
+        );
+        await pumpEventQueue();
+        gate.completion.complete();
+        await Future.wait([stale, current]);
+
+        final arms = channel.completed.where((call) => call.method == arm);
+        final arguments = arms.last.arguments;
+        expect((arguments as Map<dynamic, dynamic>)['body'], 'Next: Current');
+        expect(channel.completed.last.method, arm);
+      },
+    );
+
+    test(
+      'cancel during $label scheduleRestComplete at $arm is the last platform call',
+      () async {
+        final service = mobile.createNotificationService();
+        final gate = channel.pauseNext(arm);
+        final scheduling = service.scheduleRestComplete(
+          endsAt: immediate ? DateTime(2000) : DateTime(2100),
+          title: 'Rest complete',
+          body: 'Next: Stale',
+          stillOwned: () => true,
+        );
+        await gate.entered.future;
+
+        final cancelling = service.cancel(stillOwned: () => true);
+        await pumpEventQueue();
+        gate.completion.complete();
+        await Future.wait([scheduling, cancelling]);
+
+        expect(channel.completed.last.method, 'cancel');
+      },
+    );
+  }
 }

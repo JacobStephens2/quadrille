@@ -47,10 +47,32 @@ class WebPushSubscriptionClient implements WebPushService {
   /// browser subscribed again after sign-out.
   int _registrationEpoch = 0;
 
+  /// Bumped by each owned [scheduleRest]. A slow `/push/schedule` must not
+  /// finish after a newer command, and one that loses ownership is cancelled
+  /// before anything else submits.
+  int _scheduleEpoch = 0;
+  Future<void> _scheduleSlot = Future<void>.value();
+
   static const _json = {'Content-Type': 'application/json'};
 
   Uri _u(String endpoint, String path) =>
       Uri.parse('${endpoint.replaceAll(RegExp(r'/+$'), '')}$path');
+
+  bool _scheduleCurrent(int epoch, bool Function()? stillOwned) =>
+      epoch == _scheduleEpoch && (stillOwned == null || stillOwned());
+
+  Future<void> _holdSchedule(Future<void> Function() action) {
+    final result = _scheduleSlot.then((_) => action());
+    _scheduleSlot = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Future<void> _postCancel(String endpoint) {
+    return _http.post(_u(endpoint, '/push/cancel'));
+  }
 
   @override
   Future<void> scheduleRest({
@@ -63,18 +85,28 @@ class WebPushSubscriptionClient implements WebPushService {
   }) async {
     try {
       if (stillOwned != null && !stillOwned()) return;
+      final epoch = ++_scheduleEpoch;
       await _ensureSubscribed(endpoint, accountId, stillOwned: stillOwned);
       if (_subscribedAccountId != accountId) return;
-      if (stillOwned != null && !stillOwned()) return;
-      await _http.post(
-        _u(endpoint, '/push/schedule'),
-        headers: _json,
-        body: jsonEncode({
-          'timestamp': endsAt.millisecondsSinceEpoch,
-          'title': title,
-          'body': body,
-        }),
-      );
+      if (!_scheduleCurrent(epoch, stillOwned)) return;
+      await _holdSchedule(() async {
+        if (!_scheduleCurrent(epoch, stillOwned)) return;
+        await _http.post(
+          _u(endpoint, '/push/schedule'),
+          headers: _json,
+          body: jsonEncode({
+            'timestamp': endsAt.millisecondsSinceEpoch,
+            'title': title,
+            'body': body,
+          }),
+        );
+        // [cancel] from a newer profile must not be what clears this push:
+        // that session may belong to someone else. Undo only while this
+        // submission is still the latest one.
+        if (epoch == _scheduleEpoch && stillOwned != null && !stillOwned()) {
+          await _postCancel(endpoint);
+        }
+      });
     } catch (_) {
       /* best-effort; in-page timer / SW trigger still cover it */
     }
@@ -83,7 +115,9 @@ class WebPushSubscriptionClient implements WebPushService {
   @override
   Future<void> cancel({required String endpoint}) async {
     try {
-      await _http.post(_u(endpoint, '/push/cancel'));
+      await _holdSchedule(() async {
+        await _postCancel(endpoint);
+      });
     } catch (_) {}
   }
 
