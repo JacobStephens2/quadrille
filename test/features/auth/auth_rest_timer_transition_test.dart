@@ -874,4 +874,109 @@ void main() {
       expect(databases[localProfileName]!.acceptsRestTimerWrites, isTrue);
     },
   );
+
+  WebPushSubscriptionClient pushClient({
+    required Future<http.Response> Function(http.Request request) handler,
+  }) {
+    registerFallbackValue(Uint8List(0));
+    final browser = _Browser();
+    when(() => browser.notificationsGranted).thenReturn(true);
+    when(() => browser.subscribe(any())).thenAnswer(
+      (_) async => const BrowserPushSubscription(
+        endpoint: 'https://fcm.googleapis.com/fcm/send/fixture-browser',
+        p256dh: 'fixture-key',
+        auth: 'fixture-auth',
+      ),
+    );
+    final client = WebPushSubscriptionClient(
+      browser: browser,
+      httpClient: MockClient(handler),
+    );
+    pushService = client;
+    container.invalidate(webPushServiceProvider);
+    return client;
+  }
+
+  test(
+    'same-profile refresh does not cancel an in-flight push that profile still owns',
+    () async {
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      final seen = <(String, String)>[];
+      pushClient(
+        handler: (request) async {
+          final session = activeSessionId ?? 'none';
+          seen.add((session, '${request.method} ${request.url.path}'));
+          if (request.url.path.endsWith('/push/schedule') &&
+              !entered.isCompleted) {
+            entered.complete();
+            await gate.future;
+          }
+          if (request.url.path.endsWith('/push/key')) {
+            return http.Response(
+              '{"key":"AQIDBA==","ticket":"fixture-ticket"}',
+              200,
+            );
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      final starting = container
+          .read(restTimerControllerProvider)
+          .start(duration: const Duration(seconds: 60), label: 'Still Mine');
+      await entered.future.timeout(const Duration(seconds: 5));
+      await container.read(authControllerProvider.notifier).refresh();
+      gate.complete();
+      await starting;
+      expect(
+        seen.where((entry) => entry.$2 == 'POST /api/push/cancel'),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'profile-changing refresh does not cancel push as the incoming session',
+    () async {
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      final seen = <(String, String)>[];
+      pushClient(
+        handler: (request) async {
+          final session = activeSessionId ?? 'none';
+          seen.add((session, '${request.method} ${request.url.path}'));
+          if (request.url.path.endsWith('/push/schedule') &&
+              !entered.isCompleted) {
+            entered.complete();
+            await gate.future;
+          }
+          if (request.url.path.endsWith('/push/key')) {
+            return http.Response(
+              '{"key":"AQIDBA==","ticket":"fixture-ticket"}',
+              200,
+            );
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      final starting = container
+          .read(restTimerControllerProvider)
+          .start(
+            duration: const Duration(seconds: 60),
+            label: 'Account A Lift',
+          );
+      await entered.future.timeout(const Duration(seconds: 5));
+      activeSessionId = 'b';
+      tokens.token = 'token-b';
+      await container.read(authControllerProvider.notifier).refresh();
+      gate.complete();
+      await starting;
+      expect(
+        seen.where(
+          (entry) => entry.$1 == 'b' && entry.$2 == 'POST /api/push/cancel',
+        ),
+        isEmpty,
+      );
+    },
+  );
 }

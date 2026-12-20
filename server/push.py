@@ -10,13 +10,14 @@ import os
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from pywebpush import WebPushException
 
 from auth import current_user
 from db import db_cursor
 from push_endpoint import deliver_stored_subscription, require_accepted_push_endpoint
+from push_seq import accept_push_seq, parse_push_seq
 
 router = APIRouter(prefix="/push", tags=["push"])
 
@@ -26,6 +27,8 @@ VAPID_SUB = os.environ.get("VAPID_SUB", "mailto:admin@quadrille.app")
 
 # user_id -> pending rest-complete task.
 _scheduled: "dict[str, asyncio.Task]" = {}
+# user_id -> last applied client sequence. Same lifetime as _scheduled.
+_push_seq: dict[str, int] = {}
 
 
 class Subscription(BaseModel):
@@ -176,12 +179,24 @@ def delete_subscription(
     return {"ok": True}
 
 
+def _read_push_seq(raw: str | None) -> int | None:
+    try:
+        return parse_push_seq(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid push sequence") from None
+
+
 @router.post("/schedule")
 async def schedule_push(
-    body: ScheduleBody, user: dict = Depends(current_user)
+    body: ScheduleBody,
+    user: dict = Depends(current_user),
+    push_seq: str | None = Header(None, alias="X-Quadrille-Push-Seq"),
 ) -> dict:
     _require_vapid()
     uid = user["user_id"]
+    seq = _read_push_seq(push_seq)
+    if not accept_push_seq(_push_seq, uid, seq):
+        return {"ok": True, "ignored": True}
     delay = max(0.0, body.timestamp / 1000.0 - time.time())
     _cancel_scheduled(uid)
     _scheduled[uid] = asyncio.create_task(
@@ -191,8 +206,15 @@ async def schedule_push(
 
 
 @router.post("/cancel")
-async def cancel_push(user: dict = Depends(current_user)) -> dict:
-    _cancel_scheduled(user["user_id"])
+async def cancel_push(
+    user: dict = Depends(current_user),
+    push_seq: str | None = Header(None, alias="X-Quadrille-Push-Seq"),
+) -> dict:
+    uid = user["user_id"]
+    seq = _read_push_seq(push_seq)
+    if not accept_push_seq(_push_seq, uid, seq):
+        return {"ok": True, "ignored": True}
+    _cancel_scheduled(uid)
     return {"ok": True}
 
 

@@ -12,6 +12,67 @@
 
 const REST_TAG = 'quadrille-rest';
 
+// showNotification resolves after the notification exists. A cancel that
+// arrives before that must close the outgoing body and leave a newer schedule.
+// A slower show can resolve after a newer one and replace it; closing that
+// stale generation then has to publish the latest schedule again.
+let restGeneration = 0;
+let restShown = Promise.resolve();
+let latestRest = null;
+
+function restGenerationOf(notification) {
+  const data = notification.data;
+  if (!data || typeof data.restGeneration !== 'number') return null;
+  return data.restGeneration;
+}
+
+function restOptions(payload) {
+  return {
+    body: payload.body,
+    tag: REST_TAG,
+    renotify: true,
+    requireInteraction: false,
+    showTrigger: new TimestampTrigger(payload.timestamp),
+    data: { restGeneration: payload.generation },
+  };
+}
+
+// Refuse before showNotification so a cancel that already cleared latestRest
+// cannot be overtaken by a show that passed an earlier check.
+function publishRest(payload) {
+  if (
+    payload.generation !== restGeneration ||
+    !latestRest ||
+    latestRest.generation !== payload.generation
+  ) {
+    return Promise.resolve();
+  }
+  const shown = self.registration.showNotification(
+    payload.title,
+    restOptions(payload),
+  );
+  restShown = shown.catch(() => {});
+  return shown.then(() => {
+    if (payload.generation === restGeneration) return;
+    return closeRestThrough(payload.generation).then(() => {
+      if (!latestRest || latestRest.generation !== restGeneration) return;
+      return publishRest(latestRest);
+    });
+  });
+}
+
+function closeRestThrough(generation) {
+  return self.registration
+    .getNotifications({ tag: REST_TAG, includeTriggered: true })
+    .then((list) => {
+      list.forEach((notification) => {
+        const owned = restGenerationOf(notification);
+        if (owned === null || owned <= generation) notification.close();
+      });
+    })
+    .catch(() => {});
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
@@ -19,21 +80,20 @@ self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'scheduleRest') {
     if (!('TimestampTrigger' in self)) return; // page timer covers this browser
-    const options = {
+    const generation = ++restGeneration;
+    latestRest = {
+      generation: generation,
+      title: data.title,
       body: data.body,
-      tag: REST_TAG,
-      renotify: true,
-      requireInteraction: false,
-      showTrigger: new TimestampTrigger(data.timestamp),
+      timestamp: data.timestamp,
     };
-    event.waitUntil(self.registration.showNotification(data.title, options));
+    event.waitUntil(publishRest(latestRest));
   } else if (data.type === 'cancelRest') {
-    event.waitUntil(
-      self.registration
-        .getNotifications({ tag: REST_TAG, includeTriggered: true })
-        .then((list) => list.forEach((n) => n.close()))
-        .catch(() => {})
-    );
+    const pending = restShown;
+    const cancelled = restGeneration;
+    restGeneration += 1;
+    latestRest = null;
+    event.waitUntil(pending.then(() => closeRestThrough(cancelled)));
   }
 });
 

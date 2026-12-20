@@ -47,10 +47,37 @@ class WebPushSubscriptionClient implements WebPushService {
   /// browser subscribed again after sign-out.
   int _registrationEpoch = 0;
 
+  /// Bumped by each owned [scheduleRest]. A slow `/push/schedule` must not
+  /// finish after a newer schedule. Losing [stillOwned] skips a submission
+  /// that has not been sent; it does not cancel one already accepted, because
+  /// this callback is also false when the outgoing session no longer
+  /// authorizes the account.
+  int _scheduleEpoch = 0;
+  Future<void> _scheduleSlot = Future<void>.value();
+
+  /// Order of schedule and cancel for this page. [cancel] posts immediately
+  /// so the browser cannot attach a later session cookie. The server ignores
+  /// a lower sequence, including a schedule that was already in flight.
+  int _pushSeq = 0;
+
   static const _json = {'Content-Type': 'application/json'};
 
   Uri _u(String endpoint, String path) =>
       Uri.parse('${endpoint.replaceAll(RegExp(r'/+$'), '')}$path');
+
+  bool _scheduleCurrent(int epoch, bool Function()? stillOwned) =>
+      epoch == _scheduleEpoch && (stillOwned == null || stillOwned());
+
+  Future<void> _holdSchedule(Future<void> Function() action) {
+    final result = _scheduleSlot.then((_) => action());
+    _scheduleSlot = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
+  Map<String, String> _seqHeader(int seq) => {'X-Quadrille-Push-Seq': '$seq'};
 
   @override
   Future<void> scheduleRest({
@@ -63,18 +90,23 @@ class WebPushSubscriptionClient implements WebPushService {
   }) async {
     try {
       if (stillOwned != null && !stillOwned()) return;
+      final epoch = ++_scheduleEpoch;
       await _ensureSubscribed(endpoint, accountId, stillOwned: stillOwned);
       if (_subscribedAccountId != accountId) return;
-      if (stillOwned != null && !stillOwned()) return;
-      await _http.post(
-        _u(endpoint, '/push/schedule'),
-        headers: _json,
-        body: jsonEncode({
-          'timestamp': endsAt.millisecondsSinceEpoch,
-          'title': title,
-          'body': body,
-        }),
-      );
+      if (!_scheduleCurrent(epoch, stillOwned)) return;
+      await _holdSchedule(() async {
+        if (!_scheduleCurrent(epoch, stillOwned)) return;
+        final seq = ++_pushSeq;
+        await _http.post(
+          _u(endpoint, '/push/schedule'),
+          headers: {..._json, ..._seqHeader(seq)},
+          body: jsonEncode({
+            'timestamp': endsAt.millisecondsSinceEpoch,
+            'title': title,
+            'body': body,
+          }),
+        );
+      });
     } catch (_) {
       /* best-effort; in-page timer / SW trigger still cover it */
     }
@@ -83,7 +115,8 @@ class WebPushSubscriptionClient implements WebPushService {
   @override
   Future<void> cancel({required String endpoint}) async {
     try {
-      await _http.post(_u(endpoint, '/push/cancel'));
+      final seq = ++_pushSeq;
+      await _http.post(_u(endpoint, '/push/cancel'), headers: _seqHeader(seq));
     } catch (_) {}
   }
 
