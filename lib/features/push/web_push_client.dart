@@ -48,13 +48,17 @@ class WebPushSubscriptionClient implements WebPushService {
   int _registrationEpoch = 0;
 
   /// Bumped by each owned [scheduleRest]. A slow `/push/schedule` must not
-  /// finish after a newer schedule. [cancel] waits on the same slot so it
-  /// cannot land before that submission. Losing [stillOwned] skips a
-  /// submission that has not been sent; it does not cancel one already
-  /// accepted, because this callback is also false when the outgoing session
-  /// no longer authorizes the account.
+  /// finish after a newer schedule. Losing [stillOwned] skips a submission
+  /// that has not been sent; it does not cancel one already accepted, because
+  /// this callback is also false when the outgoing session no longer
+  /// authorizes the account.
   int _scheduleEpoch = 0;
   Future<void> _scheduleSlot = Future<void>.value();
+
+  /// Order of schedule and cancel for this page. [cancel] posts immediately
+  /// so the browser cannot attach a later session cookie. The server ignores
+  /// a lower sequence, including a schedule that was already in flight.
+  int _pushSeq = 0;
 
   static const _json = {'Content-Type': 'application/json'};
 
@@ -73,9 +77,7 @@ class WebPushSubscriptionClient implements WebPushService {
     return result;
   }
 
-  Future<void> _postCancel(String endpoint) {
-    return _http.post(_u(endpoint, '/push/cancel'));
-  }
+  Map<String, String> _seqHeader(int seq) => {'X-Quadrille-Push-Seq': '$seq'};
 
   @override
   Future<void> scheduleRest({
@@ -94,9 +96,10 @@ class WebPushSubscriptionClient implements WebPushService {
       if (!_scheduleCurrent(epoch, stillOwned)) return;
       await _holdSchedule(() async {
         if (!_scheduleCurrent(epoch, stillOwned)) return;
+        final seq = ++_pushSeq;
         await _http.post(
           _u(endpoint, '/push/schedule'),
-          headers: _json,
+          headers: {..._json, ..._seqHeader(seq)},
           body: jsonEncode({
             'timestamp': endsAt.millisecondsSinceEpoch,
             'title': title,
@@ -112,9 +115,8 @@ class WebPushSubscriptionClient implements WebPushService {
   @override
   Future<void> cancel({required String endpoint}) async {
     try {
-      await _holdSchedule(() async {
-        await _postCancel(endpoint);
-      });
+      final seq = ++_pushSeq;
+      await _http.post(_u(endpoint, '/push/cancel'), headers: _seqHeader(seq));
     } catch (_) {}
   }
 

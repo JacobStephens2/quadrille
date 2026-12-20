@@ -315,7 +315,7 @@ void main() {
   );
 
   test(
-    'cancel during an in-flight scheduleRest finishes after that submission',
+    'cancel during an in-flight scheduleRest is posted while that submission is paused',
     () async {
       final entered = Completer<void>();
       final release = Completer<void>();
@@ -351,11 +351,91 @@ void main() {
       await entered.future;
       final cancelling = client.cancel(endpoint: _api);
       await pumpEventQueue();
+      final cancelWhilePaused = completed.where(
+        (request) =>
+            request.method == 'POST' && request.url.path == '/api/push/cancel',
+      );
+      expect(cancelWhilePaused, hasLength(1));
       release.complete();
       await Future.wait([pending, cancelling]);
 
-      expect(completed.last.method, 'POST');
-      expect(completed.last.url.path, '/api/push/cancel');
+      final schedules = completed.where(
+        (request) =>
+            request.method == 'POST' &&
+            request.url.path == '/api/push/schedule',
+      );
+      expect(
+        int.parse(cancelWhilePaused.single.headers['X-Quadrille-Push-Seq']!),
+        greaterThan(
+          int.parse(schedules.single.headers['X-Quadrille-Push-Seq']!),
+        ),
+      );
+    },
+  );
+
+  test(
+    'cancel during an in-flight scheduleRest is sent as the session that armed it',
+    () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final completed = <http.Request>[];
+      final cancelSessions = <String>[];
+      var pauseSchedule = false;
+      var session = 'A';
+      final client = await subscribedClient(
+        handler: (request) async {
+          if (pauseSchedule &&
+              request.method == 'POST' &&
+              request.url.path == '/api/push/schedule' &&
+              !entered.isCompleted) {
+            entered.complete();
+            await release.future;
+          }
+          if (request.method == 'POST' &&
+              request.url.path == '/api/push/cancel') {
+            cancelSessions.add(session);
+          }
+          completed.add(request);
+          if (request.url.path == '/api/push/key') {
+            return http.Response(jsonEncode(_keyBody()), 200);
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      pauseSchedule = true;
+      completed.clear();
+
+      final pending = client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 5),
+        title: 'Rest complete',
+        body: 'Next: Private',
+        stillOwned: () => true,
+      );
+      await entered.future;
+      final cancelling = client.cancel(endpoint: _api);
+      await pumpEventQueue();
+      session = 'B';
+      release.complete();
+      await Future.wait([pending, cancelling]);
+
+      expect(cancelSessions, ['A']);
+      final schedules = completed.where(
+        (request) =>
+            request.method == 'POST' &&
+            request.url.path == '/api/push/schedule',
+      );
+      final cancels = completed.where(
+        (request) =>
+            request.method == 'POST' && request.url.path == '/api/push/cancel',
+      );
+      expect(
+        int.parse(cancels.single.headers['X-Quadrille-Push-Seq']!),
+        greaterThan(
+          int.parse(schedules.single.headers['X-Quadrille-Push-Seq']!),
+        ),
+      );
     },
   );
 }
