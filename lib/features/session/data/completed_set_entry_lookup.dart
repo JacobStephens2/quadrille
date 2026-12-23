@@ -21,23 +21,26 @@ class CompletedSetEntryLookup {
   Stream<List<CompletedSetEntry>> watchForName(String displayName) =>
       Stream.multi((listener) {
         // Subscribe per listener so Drift supplies each with its initial read.
-        final subscription = _db
-            .customSelect(
-              'SELECT 1',
-              readsFrom: {
-                _db.workoutSessions,
-                _db.sessionExercises,
-                _db.setEntries,
-              },
-            )
-            .watch()
-            .asyncMap((_) => _db.transaction(() => _readForName(displayName)))
-            .listen(
+        final subscription = watchSessionRowChanges(_db).listen(
+          null,
+          onError: listener.addErrorSync,
+          onDone: listener.closeSync,
+        );
+        subscription.onData((_) {
+          // Pause the Drift watcher during each snapshot read. Any downstream
+          // pause keeps the watcher paused after the read finishes.
+          final snapshot = _db.transaction(() => _readForName(displayName));
+          subscription.pause(
+            snapshot.then<void>(
               listener.addSync,
               onError: listener.addErrorSync,
-              onDone: listener.closeSync,
-            );
-        listener.onCancel = subscription.cancel;
+            ),
+          );
+        });
+        listener
+          ..onPause = subscription.pause
+          ..onResume = subscription.resume
+          ..onCancel = subscription.cancel;
       }, isBroadcast: true);
 
   Future<List<CompletedSetEntry>> _readForName(String displayName) async {
@@ -174,3 +177,11 @@ class CompletedSetEntryLookup {
     );
   }
 }
+
+/// Signals the initial read and committed changes in the Session tables.
+Stream<List<QueryRow>> watchSessionRowChanges(QuadrilleDatabase db) => db
+    .customSelect(
+      'SELECT 1',
+      readsFrom: {db.workoutSessions, db.sessionExercises, db.setEntries},
+    )
+    .watch();

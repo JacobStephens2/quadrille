@@ -255,6 +255,57 @@ void main() {
     expect(result.sessions.single.sets.single.id, 'workout-set');
   });
 
+  test('paused history resumes from the latest committed result', () async {
+    await HistoryFixture(db).workout('workout');
+    final results = StreamIterator(history.watchForName('Bench Press'));
+    addTearDown(results.cancel);
+    expect(await results.moveNext(), isTrue);
+    expect(results.current.stats.heaviestWeight, 100);
+
+    await db
+        .update(db.setEntries)
+        .write(const SetEntriesCompanion(weight: Value(150)));
+    expect(
+      (await history.watchForName('Bench Press').first).stats.heaviestWeight,
+      150,
+    );
+    await db
+        .update(db.setEntries)
+        .write(const SetEntriesCompanion(weight: Value(200)));
+
+    expect(await results.moveNext(), isTrue);
+    expect(results.current.stats.heaviestWeight, 200);
+  });
+
+  test(
+    'resuming history skips snapshots from when its only listener was paused',
+    () async {
+      await HistoryFixture(db).workout('workout');
+      final initial = Completer<void>();
+      final resumed = Completer<double?>();
+      final subscription = history.watchForName('Bench Press').listen((result) {
+        if (!initial.isCompleted) {
+          initial.complete();
+        } else if (!resumed.isCompleted) {
+          resumed.complete(result.stats.heaviestWeight);
+        }
+      });
+      addTearDown(subscription.cancel);
+      await initial.future.timeout(const Duration(seconds: 3));
+
+      subscription.pause();
+      for (final weight in [200.0, 300.0]) {
+        await db
+            .update(db.setEntries)
+            .write(SetEntriesCompanion(weight: Value(weight)));
+        await Future<void>.delayed(Duration.zero);
+      }
+      subscription.resume();
+
+      expect(await resumed.future.timeout(const Duration(seconds: 3)), 300.0);
+    },
+  );
+
   test(
     'session completion and edited weight or reps refresh without new sets',
     () async {

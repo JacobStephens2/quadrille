@@ -38,13 +38,8 @@ class SessionRepository {
 
   /// Observes complete committed grids. The trigger covers current and historical
   /// data; serial snapshot reads keep exercises, sets, and references together.
-  Stream<List<SessionGridRow>> watchGrid(String sessionId) => _db
-      .customSelect(
-        'SELECT 1',
-        readsFrom: {_db.workoutSessions, _db.sessionExercises, _db.setEntries},
-      )
-      .watch()
-      .asyncMap((_) => readGrid(sessionId));
+  Stream<List<SessionGridRow>> watchGrid(String sessionId) =>
+      watchSessionRowChanges(_db).asyncMap((_) => readGrid(sessionId));
 
   /// Complete Session grid from one database snapshot, including history.
   /// Works independently of UI subscriptions, including immediately after writes.
