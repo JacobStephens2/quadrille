@@ -81,6 +81,30 @@ void main() {
     expect(h.sessions, hasLength(1));
   });
 
+  test('accented names contribute history and records until renamed', () async {
+    final fixture = HistoryFixture(db);
+    await fixture.session('workout');
+    await fixture.exercise('raises', 'workout', name: 'Élévations latérales');
+    await fixture.set('raises-set', 'raises', weight: 30);
+    final observation = HistoryObservation(
+      history.watchForName('élévations latérales'),
+    );
+    addTearDown(observation.close);
+
+    final initial = await observation.until((_) => true);
+    expect(initial.sessions.map((s) => s.sessionId), ['workout']);
+    expect(initial.sessions.single.sets.single.id, 'raises-set');
+    expect(initial.stats.heaviestWeight, 30);
+    expect(initial.stats.bestSet?.id, 'raises-set');
+    expect(initial.stats.bestEstimatedOneRepMax, 40);
+
+    await (db.update(db.sessionExercises)..where((e) => e.id.equals('raises')))
+        .write(const SessionExercisesCompanion(displayName: Value('Épaulé')));
+
+    final renamed = await observation.until((h) => h.sessions.isEmpty);
+    expect(renamed.stats.isEmpty, isTrue);
+  });
+
   test('excludes in-progress (non-completed) sessions', () async {
     await logSession([(100, 5)], complete: false);
     final h = await history.watchForName('Bench Press').first;
@@ -219,6 +243,17 @@ void main() {
       expect(result.stats.heaviestWeight, 100);
     },
   );
+
+  test('each history listener receives an initial result', () async {
+    await HistoryFixture(db).workout('workout');
+    final stream = history.watchForName('Bench Press');
+    final observation = HistoryObservation(stream);
+    addTearDown(observation.close);
+    await observation.until((_) => true);
+
+    final result = await stream.first.timeout(const Duration(seconds: 3));
+    expect(result.sessions.single.sets.single.id, 'workout-set');
+  });
 
   test(
     'session completion and edited weight or reps refresh without new sets',
