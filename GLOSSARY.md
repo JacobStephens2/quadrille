@@ -121,14 +121,19 @@ its captured destination. Presentation opening eligibility remains separate.
 ## Set entry
 
 One numbered set belonging to a Session exercise. Timed exercises currently
-store seconds in its reps field.
+store seconds in its reps field. For Exercise history and the Session grid's
+previous-exercise references, a Set entry is eligible when it is live, has
+completed status and a completion timestamp, and belongs to a live Session
+exercise in a live completed workout. The Session grid also applies its
+previous-workout rules.
 
 ## Exercise history
 
-Completed Set entries for a case-insensitively matched Session exercise display
-name within one Local profile, grouped by completed workout session newest
-first, together with personal records computed from the same live rows.
-Deleted sessions, Session exercises, and Set entries contribute nothing.
+Eligible completed Set entries for one Session exercise display name within
+one Local profile, grouped by completed workout session newest first, with
+personal records computed from the same rows. Display name matching uses the
+same case-insensitive comparison as the Session grid's previous-exercise
+references, including accented pairs such as É and é.
 
 ## Equipment busy report
 
