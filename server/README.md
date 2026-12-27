@@ -66,6 +66,12 @@ and return HTTP 409 with `Account changed. Please try again.` on mismatch,
 before opening workout sync persistence. Requests without the header retain
 legacy behavior for installed older clients.
 
+`POST /push/schedule` uses that same comparison. The web client sends the
+account already in hand when the Rest schedule's ownership check passes.
+After the session is authenticated, a mismatch returns the same HTTP 409
+before a push is armed or its sequence is consumed. A missing header remains
+a legacy client.
+
 Deploy this server guard **before** releasing updated clients. A client cannot
 retract a request already submitted, and a web cookie may change while a
 request body is being prepared. The server guard ensures that a captured

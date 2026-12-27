@@ -68,7 +68,12 @@ def _require_verified(user: dict) -> None:
         )
 
 
-def _require_expected_account(user: dict, expected_account: str | None) -> None:
+def require_expected_account(user: dict, expected_account: str | None) -> None:
+    """409 when the client names an account other than this session's.
+
+    A missing header is a legacy client and is allowed. POST /push/schedule
+    uses this same comparison.
+    """
     if expected_account is not None and expected_account != user["user_id"]:
         raise HTTPException(
             status_code=409, detail="Account changed. Please try again."
@@ -81,7 +86,7 @@ def get_sync(
     expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
     _require_verified(user)
-    _require_expected_account(user, expected_account)
+    require_expected_account(user, expected_account)
     with db_cursor(dict_rows=True) as cur:
         cur.execute(
             "SELECT payload, revision, updated_at FROM user_sync_state WHERE user_id = %s",
@@ -105,7 +110,7 @@ def put_sync(
     expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
     _require_verified(user)
-    _require_expected_account(user, expected_account)
+    require_expected_account(user, expected_account)
     with db_cursor(commit=True, dict_rows=True) as cur:
         cur.execute(
             "SELECT payload, revision FROM user_sync_state WHERE user_id = %s FOR UPDATE",

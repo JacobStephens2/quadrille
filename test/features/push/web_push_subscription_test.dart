@@ -211,6 +211,43 @@ void main() {
   }
 
   test(
+    'scheduleRest sends the account already in hand when ownership passes',
+    () async {
+      final requests = <http.Request>[];
+      final client = await subscribedClient(
+        handler: (request) async {
+          requests.add(request);
+          if (request.url.path == '/api/push/key') {
+            return http.Response(jsonEncode(_keyBody()), 200);
+          }
+          return http.Response('{"ok":true}', 200);
+        },
+      );
+      requests.clear();
+
+      await client.scheduleRest(
+        endpoint: _api,
+        accountId: 'account-a',
+        endsAt: DateTime.utc(2026, 11, 22, 12, 5),
+        title: 'Rest complete',
+        body: 'Next: Bench',
+        stillOwned: () => true,
+      );
+
+      final schedules = requests.where(
+        (request) =>
+            request.method == 'POST' &&
+            request.url.path == '/api/push/schedule',
+      );
+      expect(schedules, hasLength(1));
+      expect(
+        schedules.single.headers['X-Quadrille-Expected-Account'],
+        'account-a',
+      );
+    },
+  );
+
+  test(
     'scheduleRest does not cancel a submission when stillOwned becomes false',
     () async {
       final entered = Completer<void>();
