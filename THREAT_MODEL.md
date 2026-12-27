@@ -26,7 +26,7 @@ This states what Quadrille protects, who can reach it, and which risks are accep
 ## Boundaries this project enforces
 
 - **Authentication.** `current_user` (`server/auth.py`) resolves an opaque session token from the `Authorization: Bearer` header (mobile, kept in `flutter_secure_storage`) or the httpOnly, `Secure`, `SameSite=Lax` session cookie (web), and rejects revoked, expired and disabled sessions. Sessions have a 30-day idle and 180-day absolute expiry.
-- **Account isolation.** Every `/sync`, `/account` and `/push` query is scoped to the authenticated user id. The optional `X-Quadrille-Expected-Account` header makes `/sync` return 409 if the session's account differs from the one the client captured.
+- **Account isolation.** Every `/sync`, `/account` and `/push` query is scoped to the authenticated user id. The optional `X-Quadrille-Expected-Account` header makes `/sync` and `POST /push/schedule` return 409 if the session's account differs from the one the client captured.
 - **Cross-site writes.** `current_user_mutating` requires a matching `Origin` or `Referer` for cookie-authenticated `PUT /sync` and `DELETE /account`. The API is same-origin and sends no CORS headers.
 - **Verified email.** Cloud sync refuses accounts without a verified email (`server/sync_user.py`).
 - **Abuse limits.** `_rate_limit` in `server/auth.py` caps register at 10 an hour per IP, login at 10 per 15 minutes and forgot-password at 5 an hour per IP and email, and resend-verification at 5 an hour per user.

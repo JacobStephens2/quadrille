@@ -18,6 +18,7 @@ from auth import current_user
 from db import db_cursor
 from push_endpoint import deliver_stored_subscription, require_accepted_push_endpoint
 from push_seq import accept_push_seq, parse_push_seq
+from sync_user import require_expected_account
 
 router = APIRouter(prefix="/push", tags=["push"])
 
@@ -191,8 +192,10 @@ async def schedule_push(
     body: ScheduleBody,
     user: dict = Depends(current_user),
     push_seq: str | None = Header(None, alias="X-Quadrille-Push-Seq"),
+    expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
     _require_vapid()
+    require_expected_account(user, expected_account)
     uid = user["user_id"]
     seq = _read_push_seq(push_seq)
     if not accept_push_seq(_push_seq, uid, seq):

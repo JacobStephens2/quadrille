@@ -96,10 +96,16 @@ class WebPushSubscriptionClient implements WebPushService {
       if (!_scheduleCurrent(epoch, stillOwned)) return;
       await _holdSchedule(() async {
         if (!_scheduleCurrent(epoch, stillOwned)) return;
+        // The browser attaches the session cookie when this post is sent.
+        // Send the account already checked, not whatever session is current.
         final seq = ++_pushSeq;
         await _http.post(
           _u(endpoint, '/push/schedule'),
-          headers: {..._json, ..._seqHeader(seq)},
+          headers: {
+            ..._json,
+            ..._seqHeader(seq),
+            'X-Quadrille-Expected-Account': accountId,
+          },
           body: jsonEncode({
             'timestamp': endsAt.millisecondsSinceEpoch,
             'title': title,
