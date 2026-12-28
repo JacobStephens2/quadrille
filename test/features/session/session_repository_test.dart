@@ -22,6 +22,26 @@ void main() {
   });
   tearDown(() => db.close());
 
+  test('logWorkout saves a description directly to History', () async {
+    await expectLater(sessions.logWorkout(' \n\t '), throwsArgumentError);
+    expect(await sessions.watchHistory().first, isEmpty);
+
+    final id = await sessions.logWorkout(' \n Hiked the ridge \n\nWith a pack  ');
+    final workout = (await sessions.watchHistory().first).single;
+    expect(workout.id, id);
+    expect(workout.name, 'Hiked the ridge');
+    expect(workout.generalNotes, 'Hiked the ridge \n\nWith a pack');
+    expect(workout.status, SessionStatus.completed);
+    expect(workout.templateId, isNull);
+    expect(workout.completedAt, isNull);
+    expect(workout.startedAt, workout.createdAt);
+    expect(workout.updatedAt, workout.createdAt);
+    expect(await sessions.readGrid(id), isEmpty);
+    expect(await templates.watchTemplates().first, isEmpty);
+    expect(await sessions.watchActiveSession().first, isNull);
+    expect(await sessions.watchLastCompletedSession().first, workout);
+  });
+
   Future<String> seedTemplate() async {
     final id = await templates.createTemplate(name: 'Push A');
     await templates.addExercise(

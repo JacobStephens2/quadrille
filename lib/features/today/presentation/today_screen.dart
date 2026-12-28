@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/database/database.dart';
 import '../../session/presentation/session_elapsed.dart';
+import '../../session/presentation/session_notes.dart';
 import '../../session/presentation/start_workout.dart';
 import '../../session/session_providers.dart';
 import '../../session/session_starting.dart';
@@ -135,6 +136,11 @@ class _StartView extends ConsumerWidget {
                         ],
                       ),
                     ),
+                  if (list.isNotEmpty)
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: LogWorkoutButton(),
+                    ),
                   for (final t in list)
                     _StartTemplateCard(
                       key: ValueKey(t.id),
@@ -171,6 +177,8 @@ class _StartView extends ConsumerWidget {
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      const SizedBox(height: 20),
+                      const LogWorkoutButton(),
                     ],
                   ),
                 ),

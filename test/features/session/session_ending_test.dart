@@ -8,6 +8,7 @@ import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/auth/data/auth_api.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
 import 'package:quadrille/features/session/session_ending.dart';
+import 'package:quadrille/features/session/session_notes_editing.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
 
 import 'session_ending_fixture.dart';
@@ -20,6 +21,32 @@ void main() {
     await fixture.open();
   });
   tearDown(() => fixture.close());
+
+  test(
+    'logging uploads the completed workout and preserves the active grid and timer',
+    () async {
+      fixture.changeSync();
+      await SettingsRepository(fixture.a).update(autoSync: true);
+      final active = await fixture.session(fixture.a);
+      final timer = await fixture.timer(fixture.a);
+      final opening = fixture.container
+          .read(sessionNotesEditingProvider)
+          .logWorkout();
+      addTearDown(opening.release);
+      expect(
+        await opening.save('Hill walk'),
+        SessionNotesEditingState.succeeded,
+      );
+      await fixture.container.read(syncCoordinatorProvider).pullOnLaunch();
+      expect(
+        fixture.requests.where((request) => request.body.contains('Hill walk')),
+        hasLength(1),
+      );
+      expect(await fixture.session(fixture.a), active);
+      expect(await fixture.timer(fixture.a), timer);
+      expect(fixture.notifications.cancellations, 0);
+    },
+  );
 
   SessionEndingHandle bind([String id = EndingFixture.sessionId]) =>
       fixture.container.read(sessionEndingProvider(id));

@@ -3,9 +3,11 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/providers.dart';
+import 'package:quadrille/features/history/presentation/history_screen.dart';
 import 'package:quadrille/features/history/presentation/session_history_detail_screen.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/templates/data/template_repository.dart';
@@ -14,6 +16,64 @@ import 'package:quadrille/features/templates/domain/template_exercise_draft.dart
 import '../session/session_snapshot_fixture.dart';
 
 void main() {
+  testWidgets('History reopens, edits and deletes a text-only workout', (
+    tester,
+  ) async {
+    final db = QuadrilleDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(() => tester.runAsync(db.close));
+    final sessions = SessionRepository(db);
+    const notes = 'Ridge hike\n\nWith a pack';
+    await tester.runAsync(() => sessions.logWorkout(notes));
+    final router = GoRouter(
+      initialLocation: '/history',
+      routes: [
+        GoRoute(path: '/history', builder: (_, _) => const HistoryScreen()),
+        GoRoute(
+          path: '/history/:id',
+          builder: (_, state) => SessionHistoryDetailScreen(
+            sessionId: state.pathParameters['id']!,
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await drain(tester);
+    expect(find.text('Ridge hike'), findsOneWidget);
+    await tester.tap(find.text('Ridge hike'));
+    await drain(tester);
+    expect(find.text(notes), findsOneWidget);
+    expect(find.textContaining('0 sets  ·'), findsNothing);
+    await tester.tap(find.byTooltip('Edit session notes'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      notes,
+    );
+    await tester.enterText(find.byType(TextField), 'Ridge hike\nLight pack');
+    await tester.tap(find.text('Save'));
+    await drain(tester);
+    expect(find.text('Ridge hike\nLight pack'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await drain(tester);
+    await tester.tap(find.byTooltip('Delete workout'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await drain(tester);
+    expect(find.text('No completed workouts yet'), findsOneWidget);
+    expect(
+      await tester.runAsync(() => sessions.watchLastCompletedSession().first),
+      isNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   for (final (completedAfter, expected) in <(Duration?, String)>[
     (const Duration(minutes: 48), 'Mon, Jan 5 · 12:00 PM  ·  1 sets  ·  48m'),
     // A completed row with no completedAt shows date and sets only.
