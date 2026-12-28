@@ -121,17 +121,21 @@ class SessionRepository {
         .watchSingleOrNull();
   }
 
+  static bool hasWorkoutDescription(String text) => text.trim().isNotEmpty;
+
   /// A text-only workout has a known save time but no measured duration.
   Future<String> logWorkout(String description) async {
-    final notes = description.trim();
-    if (notes.isEmpty) throw ArgumentError('Enter a workout description.');
+    if (!hasWorkoutDescription(description)) {
+      throw ArgumentError('Enter a workout description.');
+    }
 
+    final notes = description.trim();
     final now = DateTime.now();
     final id = newId();
     await _db.into(_db.workoutSessions).insert(
           WorkoutSessionsCompanion.insert(
             id: id,
-            name: const LineSplitter().convert(notes).first.trimRight(),
+            name: LineSplitter.split(notes).first.trimRight(),
             generalNotes: Value(notes),
             status: const Value(SessionStatus.completed),
             startedAt: now,

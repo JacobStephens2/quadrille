@@ -72,6 +72,10 @@ class SessionNotesOpening extends RetainedOpening<SessionNotesEditingState> {
 
   bool get isNewWorkout => sessionId == null;
 
+  bool canSave(String notes) =>
+      canSubmit &&
+      (!isNewWorkout || SessionRepository.hasWorkoutDescription(notes));
+
   String? get errorMessage => state == SessionNotesEditingState.failed
       ? isNewWorkout
             ? 'Could not save workout. Please try again.'

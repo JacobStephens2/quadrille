@@ -119,8 +119,8 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
   }
 
   Future<void> _save() async {
-    if (!widget.opening.canSubmit) return;
     final notes = _controller.text;
+    if (!widget.opening.canSave(notes)) return;
     await _completion.run(() => widget.opening.save(notes), (result) {
       if (result == SessionNotesEditingState.succeeded &&
           widget.opening.isCurrent) {
@@ -175,11 +175,7 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed:
-                  opening.canSubmit &&
-                      (!logging || _controller.text.trim().isNotEmpty)
-                  ? _save
-                  : null,
+              onPressed: opening.canSave(_controller.text) ? _save : null,
               child: Text(pending ? 'Saving…' : 'Save'),
             ),
           ],

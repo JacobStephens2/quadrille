@@ -28,6 +28,8 @@ void main() {
       fixture.changeSync();
       await SettingsRepository(fixture.a).update(autoSync: true);
       final active = await fixture.session(fixture.a);
+      final sessions = fixture.sessions(fixture.a);
+      final grid = await sessions.readGrid(EndingFixture.sessionId);
       final timer = await fixture.timer(fixture.a);
       final opening = fixture.container
           .read(sessionNotesEditingProvider)
@@ -43,6 +45,12 @@ void main() {
         hasLength(1),
       );
       expect(await fixture.session(fixture.a), active);
+      final savedGrid = await sessions.readGrid(EndingFixture.sessionId);
+      expect(
+        savedGrid.map((row) => row.exercise),
+        grid.map((row) => row.exercise),
+      );
+      expect(savedGrid.map((row) => row.sets), grid.map((row) => row.sets));
       expect(await fixture.timer(fixture.a), timer);
       expect(fixture.notifications.cancellations, 0);
     },
