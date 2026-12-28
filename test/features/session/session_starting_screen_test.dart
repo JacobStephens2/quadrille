@@ -77,6 +77,97 @@ void main() {
       ? tester.widget<ListTile>(control(entry)).onTap != null
       : tester.widget<IconButton>(control(entry)).onPressed != null;
 
+  Future<void> describeWorkout(WidgetTester tester, String text) async {
+    await show(tester, '/');
+    await tester.tap(find.text('Log a workout'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), text);
+    await tester.pumpAndSettle();
+  }
+
+  VoidCallback? saveAction(WidgetTester tester) => tester
+      .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+      .onPressed;
+
+  testWidgets(
+    'Log a workout without templates updates Today and History once',
+    (tester) async {
+      await TemplateRepository(
+        fixture.a,
+      ).archiveTemplate(StartingFixture.templateId);
+      await describeWorkout(tester, 'Ridge hike\nWith a pack');
+      final save = saveAction(tester)!;
+      save();
+      save();
+      await drain(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Last completed workout'), findsOneWidget);
+      expect(find.text('Ridge hike'), findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      await tester.runAsync(() async {
+        final workout = (await fixture.aRepository.watchHistory().first).single;
+        expect(workout.generalNotes, 'Ridge hike\nWith a pack');
+      });
+    },
+  );
+
+  testWidgets(
+    'Log a workout rejects blank input and Cancel discards the draft',
+    (tester) async {
+      await describeWorkout(tester, ' \n\t ');
+      expect(saveAction(tester), isNull);
+      await tester.enterText(find.byType(TextField), 'Long walk');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        await tester.runAsync(() => fixture.aRepository.watchHistory().first),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets('Log a workout retires a draft across profile changes', (
+    tester,
+  ) async {
+    await describeWorkout(tester, 'Long walk');
+    final save = saveAction(tester)!;
+    fixture.switchTo('b');
+    fixture.switchTo('a');
+    save();
+    await drain(tester);
+    expect(find.textContaining('Your local profile changed'), findsOneWidget);
+    await tester.runAsync(() async {
+      expect(await fixture.aRepository.watchHistory().first, isEmpty);
+      expect(await fixture.bRepository.watchHistory().first, isEmpty);
+    });
+  });
+
+  testWidgets('Log a workout keeps the draft for retry after a write fails', (
+    tester,
+  ) async {
+    await fixture.a.customStatement("""
+      CREATE TRIGGER reject_workout BEFORE INSERT ON workout_sessions
+      BEGIN SELECT RAISE(ABORT, 'Disk full'); END
+    """);
+    await describeWorkout(tester, 'Long walk');
+    await tester.tap(find.text('Save'));
+    await drain(tester);
+    expect(
+      find.text('Could not save workout. Please try again.'),
+      findsOneWidget,
+    );
+    await tester.runAsync(
+      () => fixture.a.customStatement('DROP TRIGGER reject_workout'),
+    );
+    await tester.tap(find.text('Save'));
+    await drain(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Long walk'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+
   testWidgets('primer displays four cued steps and finishes at the grid', (
     tester,
   ) async {

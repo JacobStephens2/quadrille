@@ -22,22 +22,40 @@ class SessionNotesAction extends ConsumerWidget {
       icon: const Icon(Icons.edit_note),
       onPressed: session == null || session.deletedAt != null
           ? null
-          : () async {
-              final opening = editing.edit(session);
-              final presentation = PresentationOpening.capture(context);
-              try {
-                await showDialog<void>(
-                  context: context,
-                  builder: (context) => _SessionNotesDialog(
-                    opening: opening,
-                    presentation: presentation.bindModal(context),
-                  ),
-                );
-              } finally {
-                opening.release();
-              }
-            },
+          : () => _showNotesDialog(context, editing.edit(session)),
     );
+  }
+}
+
+class LogWorkoutButton extends ConsumerWidget {
+  const LogWorkoutButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final editing = ref.watch(sessionNotesEditingProvider);
+    return OutlinedButton.icon(
+      icon: const Icon(Icons.edit_note),
+      label: const Text('Log a workout'),
+      onPressed: () => _showNotesDialog(context, editing.logWorkout()),
+    );
+  }
+}
+
+Future<void> _showNotesDialog(
+  BuildContext context,
+  SessionNotesOpening opening,
+) async {
+  final presentation = PresentationOpening.capture(context);
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _SessionNotesDialog(
+        opening: opening,
+        presentation: presentation.bindModal(context),
+      ),
+    );
+  } finally {
+    opening.release();
   }
 }
 
@@ -86,7 +104,11 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
   );
   late final _completion = widget.presentation
       .createCompletion<SessionNotesEditingState>();
-  late final _changes = Listenable.merge([widget.opening, _completion]);
+  late final _changes = Listenable.merge([
+    widget.opening,
+    _completion,
+    _controller,
+  ]);
 
   @override
   void dispose() {
@@ -97,8 +119,8 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
   }
 
   Future<void> _save() async {
-    if (!widget.opening.canSubmit) return;
     final notes = _controller.text;
+    if (!widget.opening.canSave(notes)) return;
     await _completion.run(() => widget.opening.save(notes), (result) {
       if (result == SessionNotesEditingState.succeeded &&
           widget.opening.isCurrent) {
@@ -112,16 +134,19 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
     listenable: _changes,
     builder: (context, _) {
       final opening = widget.opening;
+      final logging = opening.isNewWorkout;
       final pending = opening.state == SessionNotesEditingState.pending;
       final error = !opening.isCurrent
-          ? 'Your local profile changed. Close and reopen session notes.'
+          ? logging
+                ? 'Your local profile changed. Close and reopen Log a workout.'
+                : 'Your local profile changed. Close and reopen session notes.'
           : _completion.canShowResult
           ? opening.errorMessage
           : null;
       return PopScope(
         canPop: !pending,
         child: AlertDialog(
-          title: const Text('Edit session notes'),
+          title: Text(logging ? 'Log a workout' : 'Edit session notes'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -133,7 +158,13 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
                 minLines: 4,
                 maxLines: 8,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'Session notes'),
+                decoration: InputDecoration(
+                  labelText: logging ? 'Description' : 'Session notes',
+                  helperText: logging
+                      ? 'The first line names the workout in History.'
+                      : null,
+                  helperMaxLines: 2,
+                ),
               ),
               if (error != null) Text(error),
             ],
@@ -144,7 +175,7 @@ class _SessionNotesDialogState extends State<_SessionNotesDialog> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: opening.canSubmit ? _save : null,
+              onPressed: opening.canSave(_controller.text) ? _save : null,
               child: Text(pending ? 'Saving…' : 'Save'),
             ),
           ],

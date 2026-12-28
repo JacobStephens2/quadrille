@@ -4,10 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
-import '../auth/auth_controller.dart';
-import '../sync/sync_coordinator.dart';
 import '../timer/timer_providers.dart';
 import 'data/session_repository.dart';
+import 'session_completion_sync.dart';
 import 'session_providers.dart';
 
 enum SessionEndingIntent { finish, discard }
@@ -106,15 +105,9 @@ class SessionEndingHandle extends ChangeNotifier {
   Future<SessionEndingOutcome> _run(SessionEndingIntent intent) async {
     try {
       if (!isCurrent) return const SessionEndingOutcome.superseded();
-      final ref = _owner.ref;
-      // Sync credentials belong to acceptance time, independently of the local
-      // generation. Account sync retains verification and Auto-sync policy.
-      final syncContext = intent == SessionEndingIntent.finish
-          ? ref.read(authSyncContextProvider)
+      final upload = intent == SessionEndingIntent.finish
+          ? captureWorkoutUpload(_owner.ref, _owner.generation)
           : null;
-      final sync = syncContext == null
-          ? null
-          : ref.read(syncCoordinatorProvider);
       if (!isCurrent) return const SessionEndingOutcome.superseded();
       final active = await _owner.repository.isActiveSession(sessionId);
       if (!isCurrent) return const SessionEndingOutcome.superseded();
@@ -133,17 +126,7 @@ class SessionEndingHandle extends ChangeNotifier {
       if (!isCurrent) return const SessionEndingOutcome.superseded();
       if (!changed) return const SessionEndingOutcome.unavailable();
 
-      if (sync != null &&
-          syncContext!.profileName == _owner.generation.profileName &&
-          identical(
-            ref.read(authSyncContextProvider)?.generation,
-            syncContext.generation,
-          ) &&
-          isCurrent) {
-        unawaited(
-          Future<void>.sync(sync.pushAfterFinish).catchError((Object _) {}),
-        );
-      }
+      upload?.call();
       return SessionEndingOutcome.ended(intent);
     } catch (error) {
       return isCurrent
