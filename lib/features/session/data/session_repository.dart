@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/database/workout_rows.dart';
 import '../../../core/domain/enums.dart';
 import '../../../core/domain/ids.dart';
 import '../domain/previous_session_exercise.dart';
@@ -19,6 +20,7 @@ class SessionRepository {
   SessionRepository(this._db) : _completedSets = CompletedSetEntryLookup(_db);
 
   final QuadrilleDatabase _db;
+  late final _workoutRows = WorkoutRows(_db);
   final CompletedSetEntryLookup _completedSets;
 
   /// The most recent still-active session, if any (drives "resume" on Today).
@@ -275,11 +277,8 @@ class SessionRepository {
   }
 
   /// Soft-deletes a set (tombstone) so the deletion propagates on sync.
-  Future<void> deleteSet(String setEntryId) async {
-    final now = DateTime.now();
-    await (_db.update(_db.setEntries)..where((s) => s.id.equals(setEntryId)))
-        .write(SetEntriesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
-  }
+  Future<void> deleteSet(String setEntryId) =>
+      _workoutRows.removeSetEntry(setEntryId);
 
   Expression<bool> _liveActiveSession(String sessionId) {
     final session = _db.workoutSessions;
@@ -309,64 +308,16 @@ class SessionRepository {
     return changed > 0;
   }
 
-  /// Discards a session by tombstoning it (and its set entries) so the
-  /// deletion propagates on sync rather than resurrecting from another device.
+  /// Discards only a live active workout and its recorded exercises/sets.
   Future<bool> discardSession(String sessionId) =>
-      _tombstoneSession(sessionId, SessionStatus.active);
+      _workoutRows.deleteSession(sessionId, requiredStatus: SessionStatus.active);
 
   /// Deletes only a live completed workout and its recorded exercises/sets.
   Future<bool> deleteCompletedSession(String sessionId) =>
-      _tombstoneSession(sessionId, SessionStatus.completed);
-
-  Future<bool> _tombstoneSession(String sessionId, SessionStatus status) async {
-    return _db.transaction(() async {
-      final session = await (_db.select(_db.workoutSessions)
-            ..where((s) =>
-                s.id.equals(sessionId) &
-                s.deletedAt.isNull() &
-                s.status.equalsValue(status)))
-          .getSingleOrNull();
-      if (session == null) return false;
-      final exercises = await (_db.select(_db.sessionExercises)
-            ..where((e) => e.sessionId.equals(sessionId)))
-          .get();
-      final exerciseIds = exercises.map((e) => e.id).toList();
-      final sets = await (_db.select(_db.setEntries)
-            ..where((s) => s.sessionExerciseId.isIn(exerciseIds)))
-          .get();
-      // SQLite stores whole seconds. Beat every known row timestamp so an
-      // immediate deletion cannot tie with a stale, live sync snapshot.
-      var now = DateTime.now();
-      for (final previous in <DateTime?>[
-        session.updatedAt,
-        for (final e in exercises) ...[e.updatedAt, e.deletedAt],
-        for (final s in sets) ...[s.updatedAt, s.deletedAt],
-      ].whereType<DateTime>()) {
-        final minimum = previous.add(const Duration(seconds: 1));
-        if (minimum.isAfter(now)) now = minimum;
-      }
-      final changed = await (_db.update(_db.workoutSessions)
-            ..where((s) =>
-                s.id.equals(sessionId) &
-                s.deletedAt.isNull() &
-                s.status.equalsValue(status)))
-          .write(
-        WorkoutSessionsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      _workoutRows.deleteSession(
+        sessionId,
+        requiredStatus: SessionStatus.completed,
       );
-      if (changed == 0) return false;
-      await (_db.update(_db.sessionExercises)
-            ..where((e) => e.sessionId.equals(sessionId)))
-          .write(SessionExercisesCompanion(
-              deletedAt: Value(now), updatedAt: Value(now)));
-      if (exerciseIds.isNotEmpty) {
-        await (_db.update(_db.setEntries)
-              ..where((s) => s.sessionExerciseId.isIn(exerciseIds)))
-            .write(
-                SetEntriesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
-      }
-      return true;
-    });
-  }
 
   /// Saves trimmed session notes; null or blank input clears them.
   Future<void> setSessionNotes(String sessionId, String? notes) async {
