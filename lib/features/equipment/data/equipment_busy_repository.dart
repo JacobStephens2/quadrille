@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/database/workout_rows.dart';
 import '../../../core/domain/ids.dart';
 import '../domain/equipment_busy_history.dart';
 
@@ -50,25 +51,5 @@ class EquipmentBusyRepository {
   }
 
   /// Undo uses a tombstone so the correction also reaches other devices.
-  Future<void> undo(String id) async {
-    await _db.transaction(() async {
-      final report = await (_db.select(
-        _db.equipmentBusyReports,
-      )..where((r) => r.id.equals(id))).getSingleOrNull();
-      if (report == null || report.deletedAt != null) return;
-      // SQLite stores whole seconds. An immediate undo must be strictly newer
-      // than the original report or an older sync snapshot could revive it.
-      final minimum = report.updatedAt.add(const Duration(seconds: 1));
-      final now = DateTime.now();
-      final updatedAt = now.isAfter(minimum) ? now : minimum;
-      await (_db.update(
-        _db.equipmentBusyReports,
-      )..where((r) => r.id.equals(id))).write(
-        EquipmentBusyReportsCompanion(
-          deletedAt: Value(updatedAt),
-          updatedAt: Value(updatedAt),
-        ),
-      );
-    });
-  }
+  Future<void> undo(String id) => WorkoutRows(_db).undoEquipmentBusyReport(id);
 }

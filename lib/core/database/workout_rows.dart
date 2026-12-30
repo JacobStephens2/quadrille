@@ -2,6 +2,7 @@ import 'dart:math' show max;
 
 import 'package:drift/drift.dart';
 
+import '../domain/enums.dart';
 import 'database.dart';
 
 /// Reads and writes Workout rows, including tombstones, in one Local profile.
@@ -73,6 +74,105 @@ class WorkoutRows {
         await table.merge(_db, tables);
       }
     });
+  }
+
+  Future<void> removeTemplateExercise(String id) {
+    final table = _db.templateExercises;
+    return _removeRow(
+      table,
+      table.id.equals(id) & table.deletedAt.isNull(),
+      table.updatedAt,
+      (stamp) => TemplateExercisesCompanion(updatedAt: stamp, deletedAt: stamp),
+    );
+  }
+
+  Future<void> removeSetEntry(String id) {
+    final table = _db.setEntries;
+    return _removeRow(
+      table,
+      table.id.equals(id) & table.deletedAt.isNull(),
+      table.updatedAt,
+      (stamp) => SetEntriesCompanion(updatedAt: stamp, deletedAt: stamp),
+    );
+  }
+
+  Future<void> undoEquipmentBusyReport(String id) {
+    final table = _db.equipmentBusyReports;
+    return _removeRow(
+      table,
+      table.id.equals(id) & table.deletedAt.isNull(),
+      table.updatedAt,
+      (stamp) =>
+          EquipmentBusyReportsCompanion(updatedAt: stamp, deletedAt: stamp),
+    );
+  }
+
+  Future<void> _removeRow<T extends Table, D extends DataClass>(
+    TableInfo<T, D> table,
+    Expression<bool> liveTarget,
+    DateTimeColumn updatedAt,
+    Insertable<D> Function(Value<DateTime>) tombstone,
+  ) => _db.transaction(() async {
+    final row =
+        await (_db.selectOnly(table)
+              ..addColumns([updatedAt])
+              ..where(liveTarget))
+            .getSingleOrNull();
+    if (row == null) return;
+    final stamp = _deletionStamp([row.read(updatedAt)]);
+    await (_db.update(table)..where((_) => liveTarget)).write(tombstone(stamp));
+  });
+
+  Future<bool> deleteSession(
+    String sessionId, {
+    required SessionStatus requiredStatus,
+  }) {
+    final sessions = _db.workoutSessions;
+    final liveTarget =
+        sessions.id.equals(sessionId) &
+        sessions.deletedAt.isNull() &
+        sessions.status.equalsValue(requiredStatus);
+    return _db.transaction(() async {
+      final session = await (_db.select(
+        sessions,
+      )..where((_) => liveTarget)).getSingleOrNull();
+      if (session == null) return false;
+      final exercises = await (_db.select(
+        _db.sessionExercises,
+      )..where((e) => e.sessionId.equals(sessionId))).get();
+      final exerciseIds = exercises.map((e) => e.id).toList();
+      final sets = await (_db.select(
+        _db.setEntries,
+      )..where((s) => s.sessionExerciseId.isIn(exerciseIds))).get();
+      // Merge compares each child independently, including earlier tombstones.
+      final stamp = _deletionStamp([
+        session.updatedAt,
+        for (final e in exercises) ...[e.updatedAt, e.deletedAt],
+        for (final s in sets) ...[s.updatedAt, s.deletedAt],
+      ]);
+      final changed = await (_db.update(sessions)..where((_) => liveTarget))
+          .write(WorkoutSessionsCompanion(deletedAt: stamp, updatedAt: stamp));
+      if (changed == 0) return false;
+      await (_db.update(_db.sessionExercises)
+            ..where((e) => e.sessionId.equals(sessionId)))
+          .write(SessionExercisesCompanion(deletedAt: stamp, updatedAt: stamp));
+      if (exerciseIds.isNotEmpty) {
+        await (_db.update(_db.setEntries)
+              ..where((s) => s.sessionExerciseId.isIn(exerciseIds)))
+            .write(SetEntriesCompanion(deletedAt: stamp, updatedAt: stamp));
+      }
+      return true;
+    });
+  }
+
+  // Drift persists whole seconds, and incoming rows win ties in merge.
+  Value<DateTime> _deletionStamp(Iterable<DateTime?> timestamps) {
+    var stamp = DateTime.now();
+    for (final previous in timestamps.whereType<DateTime>()) {
+      final minimum = previous.add(const Duration(seconds: 1));
+      if (minimum.isAfter(stamp)) stamp = minimum;
+    }
+    return Value(stamp);
   }
 
   /// Replaces Workout rows in the caller's transaction on this database.

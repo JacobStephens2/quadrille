@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/database/workout_rows.dart';
 import '../../../core/domain/ids.dart';
 import '../domain/template_exercise_draft.dart';
 
@@ -138,16 +139,8 @@ class TemplateRepository {
   }
 
   /// Soft-deletes a template row (tombstone) so the deletion propagates on sync.
-  Future<void> deleteExercise(String id) async {
-    final now = DateTime.now();
-    await (_db.update(_db.templateExercises)..where((e) => e.id.equals(id)))
-        .write(
-      TemplateExercisesCompanion(
-        deletedAt: Value(now),
-        updatedAt: Value(now),
-      ),
-    );
-  }
+  Future<void> deleteExercise(String id) =>
+      WorkoutRows(_db).removeTemplateExercise(id);
 
   TemplateExercisesCompanion _companionFor(
     String id,
