@@ -168,6 +168,18 @@ profile generation captured when the interaction opens. A swapped exercise no
 longer refers to its template row, so its history follows its new name and the
 planned exercise counts as missed.
 
+## Workout refit
+
+"Fit what's left": taking sets and exercises that are still pending out of the
+active workout so that it ends within the time the lifter still has, within the
+Local profile generation captured when the interaction opens. It uses the
+Workout plan's rules and the lifter's pace moved towards today's, but keeps the
+order and pairs nothing. Completed Set entries never change. What goes becomes
+tombstones, an exercise left out counts as missed, and one undo restores exactly
+those rows while the workout is active. The time limit chosen at Session
+starting is remembered only while the app runs; it decides when to offer a
+refit, which is always available from the workout's menu.
+
 ## Next-set suggestion
 
 Up to three choices of weight and reps for one unlogged Set entry, best first,

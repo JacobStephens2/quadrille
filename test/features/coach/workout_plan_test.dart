@@ -139,6 +139,7 @@ PlanExercise _simple(
   int missed = 0,
   int reps = 10,
   double? secondsPerSet,
+  int done = 0,
 }) => PlanExercise(
   id: id,
   name: id,
@@ -151,6 +152,7 @@ PlanExercise _simple(
   category: category,
   missedInARow: missed,
   secondsPerSet: secondsPerSet,
+  setsDone: done,
 );
 
 List<PlannedExercise> _asIs(List<PlanExercise> template) => [
@@ -316,6 +318,165 @@ _Result _simulate(
     longestOver: over,
     thirdMisses: thirdMisses,
     openingMissed: openingMissed,
+  );
+}
+
+enum _Refit { never, onceHalfway, wheneverPrompted }
+
+PlannedExercise _withSets(PlannedExercise e, int sets, {int done = 0}) =>
+    PlannedExercise(
+      source: PlanExercise(
+        id: e.source.id,
+        name: e.source.name,
+        orderLabel: e.source.orderLabel,
+        sets: sets,
+        setsDone: done,
+        restSeconds: e.source.restSeconds,
+        supersetGroup: e.supersetGroup,
+        isUnilateral: e.source.isUnilateral,
+        repMin: e.source.repMin,
+        repMax: e.source.repMax,
+        durationSeconds: e.source.durationSeconds,
+        category: e.source.category,
+        missedInARow: e.source.missedInARow,
+      ),
+      sets: sets,
+      supersetGroup: e.supersetGroup,
+    );
+
+/// Works through [plan] in the app's order, refitting as [refit] says, and
+/// returns when the last set ended and how many sets were done. [pace] is the
+/// real one today; each block also gets its own 12% noise from [noise].
+({Duration end, int sets, int refits}) _live(
+  List<PlannedExercise> plan,
+  Duration limit, {
+  required double pace,
+  required double usual,
+  required double Function() noise,
+  required _Refit refit,
+}) {
+  double seconds(Iterable<PlannedExercise> work) =>
+      estimateWorkout([...work], setup: Duration.zero).inMilliseconds / 1000;
+  final done = {for (final e in plan) e.source.id: 0};
+  final wanted = {for (final e in plan) e.source.id: e.sets};
+  List<PlannedExercise> doneWork() => [
+    for (final e in plan) _withSets(e, done[e.source.id]!),
+  ];
+  final order = <List<PlannedExercise>>[];
+  final seen = <String>{};
+  for (final e in plan) {
+    if (seen.contains(e.source.id)) continue;
+    final block = [
+      for (final other in plan)
+        if (other == e ||
+            (e.supersetGroup != null && other.supersetGroup == e.supersetGroup))
+          other,
+    ];
+    seen.addAll(_ids(block));
+    order.add(block);
+  }
+
+  var clock = planDefaultSetup.inSeconds * pace;
+  double? firstSetEnd;
+  double firstSetSeconds = 0;
+  var refits = 0;
+  // Set when a set ends; the rest or the walk after it comes on top.
+  void consider(double now, double lastSetEnd) {
+    if (refit == _Refit.never) return;
+    if (refit == _Refit.onceHalfway &&
+        (refits > 0 || now < limit.inSeconds / 2)) {
+      return;
+    }
+    final left = [
+      for (final e in plan)
+        if (wanted[e.source.id]! > done[e.source.id]!)
+          _withSets(
+            e,
+            wanted[e.source.id]! - done[e.source.id]!,
+            done: done[e.source.id]!,
+          ),
+    ];
+    if (left.isEmpty) return;
+    final today = paceToday(
+      usual,
+      actual: Duration(seconds: (lastSetEnd - firstSetEnd!).round()),
+      estimate: Duration(
+        seconds: (seconds(doneWork()) - firstSetSeconds).round(),
+      ),
+    );
+    final minutesLeft = Duration(
+      seconds: max(300, limit.inSeconds - now.round()),
+    );
+    final template = [for (final e in left) e.source];
+    WorkoutPlan fit(Duration? available) => planWorkout(
+      template,
+      available: available,
+      pace: today,
+      setup: Duration.zero,
+      underWay: true,
+      openingAhead: false,
+    );
+    if (refit == _Refit.wheneverPrompted &&
+        now + fit(null).estimate.inSeconds - limit.inSeconds <= 180) {
+      return;
+    }
+    refits++;
+    final fitted = fit(minutesLeft);
+    final kept = {for (final e in fitted.included) e.source.id: e.sets};
+    for (final e in left) {
+      final id = e.source.id;
+      wanted[id] = done[id]! + (kept[id] ?? 0);
+    }
+  }
+
+  for (final block in order) {
+    final factor = pace * noise();
+    var started = false;
+    final before = {for (final e in block) e.source.id: 0};
+    for (var round = 1; ; round++) {
+      if (block.every((e) => wanted[e.source.id]! < round)) break;
+      for (final e in block) {
+        final id = e.source.id;
+        if (wanted[id]! < round) continue;
+        final blockWork = [
+          for (final b in block) _withSets(b, before[b.source.id]!),
+        ];
+        final sofar = seconds(blockWork);
+        before[id] = round;
+        final step =
+            seconds([
+              for (final b in block) _withSets(b, before[b.source.id]!),
+            ]) -
+            sofar;
+        final alone = seconds([_withSets(e, 1)]);
+        // Resting or moving on, then the set itself.
+        final lead = started
+            ? step - alone
+            : (firstSetEnd == null ? 0 : planMoveSeconds);
+        final setEnded = clock;
+        clock += lead * factor;
+        if (firstSetEnd != null) {
+          consider(clock, setEnded);
+          if (wanted[id]! < round) {
+            // It was just left out, during the rest before it.
+            before[id] = round - 1;
+            clock = setEnded;
+            continue;
+          }
+        }
+        clock += alone * factor;
+        started = true;
+        done[id] = round;
+        firstSetEnd ??= clock;
+        if (firstSetSeconds == 0) firstSetSeconds = alone;
+        consider(clock, clock);
+      }
+    }
+  }
+  return (
+    end: Duration(seconds: clock.round()),
+    sets: done.values.fold(0, (a, b) => a + b),
+    refits: refits,
   );
 }
 
@@ -721,6 +882,169 @@ void main() {
         }
       }
     }
+  });
+
+  group('refitting a workout under way', () {
+    WorkoutPlan fit(
+      List<PlanExercise> left,
+      int minutes, {
+      bool openingAhead = false,
+    }) => planWorkout(
+      left,
+      available: Duration(minutes: minutes),
+      setup: Duration.zero,
+      underWay: true,
+      openingAhead: openingAhead,
+    );
+
+    test('a started exercise may stop, an unstarted one keeps two sets', () {
+      final left = [_simple('a', sets: 2, done: 2), _simple('b'), _simple('c')];
+      for (var minutes = 1; minutes < 25; minutes++) {
+        final plan = fit(left, minutes);
+        for (final e in plan.included) {
+          expect(e.sets, greaterThanOrEqualTo(e.source.id == 'a' ? 1 : 2));
+        }
+        expect(plan.included, isNotEmpty);
+        expect(
+          plan.included.length + plan.leftOut.length,
+          3,
+          reason: 'each once',
+        );
+      }
+      // Two whole exercises beat the last sets of one already done twice.
+      expect(_ids(fit(left, 11).included), ['b', 'c']);
+    });
+
+    test('keeps the order and pairs nothing, but protects what was missed', () {
+      final left = [
+        _simple('a', category: 'push'),
+        _simple('b', category: 'legs'),
+        _simple('c', category: 'core', missed: 2),
+      ];
+      expect(_ids(fit(left, 60).included), ['a', 'b', 'c']);
+      for (var minutes = 4; minutes < 25; minutes++) {
+        final plan = fit(left, minutes);
+        expect(_ids(plan.included), contains('c'));
+        expect(_ids(plan.included), [..._ids(plan.included)]..sort());
+        expect(plan.included.every((e) => e.supersetGroup == null), isTrue);
+      }
+      // One set today already ends the run of misses.
+      final started = fit([
+        _simple('a', reps: 12, sets: 4),
+        _simple('c', missed: 5, done: 1, sets: 2),
+      ], 6);
+      expect(_ids(started.included), ['a']);
+    });
+
+    test('superset partners stop after the same round', () {
+      for (var minutes = 1; minutes < 15; minutes++) {
+        final plan = fit([
+          _simple('a', sets: 2, done: 2, group: 'x'),
+          _simple('b', done: 1, group: 'x'),
+        ], minutes);
+        final sets = {for (final e in plan.included) e.source.id: e.sets};
+        final a = 2 + (sets['a'] ?? 0);
+        final b = 1 + (sets['b'] ?? 0);
+        expect((a - b).abs(), lessThanOrEqualTo(1), reason: '$minutes: $sets');
+      }
+    });
+
+    test("today's pace moves with the time measured", () {
+      double pace(int actual, int estimate) => paceToday(
+        1.1,
+        actual: Duration(minutes: actual),
+        estimate: Duration(minutes: estimate),
+      );
+      expect(pace(0, 0), 1.1);
+      expect(pace(2, 1), closeTo(1.1, 0.08));
+      expect(pace(14, 10), closeTo(1.24, 0.01));
+      expect(pace(42, 30), closeTo(1.32, 0.01));
+      // A long phone call, or everything logged at once.
+      expect(pace(60, 10), 1.1);
+      expect(pace(0, 20), 1.1);
+    });
+
+    // A simulation, not a measurement: the lifter is made up, and works at
+    // the time model's speed times a random factor.
+    test('finishing on time on uneven days (simulation)', () {
+      final counts = {
+        for (final refit in _Refit.values)
+          refit: (onTime: 0, late: 0, early: 0, sets: 0, refits: 0),
+      };
+      var workouts = 0;
+      for (final minutes in [30, 45, 60]) {
+        final limit = Duration(minutes: minutes);
+        final here = {for (final refit in _Refit.values) refit: 0};
+        var count = 0;
+        for (var seed = 0; seed < 100; seed++) {
+          for (var sheet = 0; sheet < _sheets.length; sheet++) {
+            final random = Random(1000 * minutes + 10 * seed + sheet);
+            const usual = 1.15;
+            final today = usual * (0.75 + 0.5 * random.nextDouble());
+            final plan = planWorkout(
+              [
+                for (var row = 0; row < _sheets[sheet].$2.length; row++)
+                  _exercise(sheet, row),
+              ],
+              available: limit,
+              pace: usual,
+            ).included;
+            final factors = [
+              for (var i = 0; i < plan.length; i++)
+                exp(
+                  0.12 *
+                      sqrt(-2 * log(1 - random.nextDouble())) *
+                      cos(2 * pi * random.nextDouble()),
+                ),
+            ];
+            count++;
+            for (final refit in _Refit.values) {
+              var block = 0;
+              final run = _live(
+                plan,
+                limit,
+                pace: today,
+                usual: usual,
+                noise: () => factors[block++],
+                refit: refit,
+              );
+              final off = run.end - limit;
+              final c = counts[refit]!;
+              final onTime = off.abs() <= const Duration(minutes: 5);
+              if (onTime) here[refit] = here[refit]! + 1;
+              counts[refit] = (
+                onTime: c.onTime + (onTime ? 1 : 0),
+                late: c.late + (!onTime && !off.isNegative ? 1 : 0),
+                early: c.early + (!onTime && off.isNegative ? 1 : 0),
+                sets: c.sets + run.sets,
+                refits: c.refits + run.refits,
+              );
+            }
+          }
+        }
+        workouts += count;
+        // ignore: avoid_print
+        print(
+          '$minutes min, within 5: '
+          '${[for (final r in _Refit.values) '${r.name} ${(100 * here[r]! / count).round()}%'].join(', ')}',
+        );
+      }
+      for (final MapEntry(key: refit, value: c) in counts.entries) {
+        String share(int n) => '${(100 * n / workouts).toStringAsFixed(1)}%';
+        // ignore: avoid_print
+        print(
+          'simulated ${refit.name} | within 5 min ${share(c.onTime)} | '
+          'late ${share(c.late)} | early ${share(c.early)} | '
+          'sets ${(c.sets / workouts).toStringAsFixed(1)} | '
+          'refits ${(c.refits / workouts).toStringAsFixed(2)}',
+        );
+      }
+      final never = counts[_Refit.never]!;
+      for (final refit in [_Refit.onceHalfway, _Refit.wheneverPrompted]) {
+        expect(counts[refit]!.onTime, greaterThan(never.onTime));
+        expect(counts[refit]!.late, lessThan(never.late / 2));
+      }
+    });
   });
 
   group("the owner's six sheets for 12 weeks", () {

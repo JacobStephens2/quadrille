@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import 'data/session_repository.dart';
 import 'domain/session_plan.dart';
 import 'session_providers.dart';
+import 'session_time_limit.dart';
 
 enum SessionStartingStatus { started, failed, superseded }
 
@@ -58,8 +59,12 @@ class SessionStartingHandle extends ChangeNotifier {
   }
 
   /// Starts the full template, or only [plan]'s rows. A request made while one
-  /// is pending shares it, whatever its plan.
-  Future<SessionStartingOutcome> start({List<SessionPlanEntry>? plan}) {
+  /// is pending shares it, whatever its plan. A [limit] is the time the lifter
+  /// has, remembered while the app runs.
+  Future<SessionStartingOutcome> start({
+    List<SessionPlanEntry>? plan,
+    Duration? limit,
+  }) {
     if (_pending case final pending?) return pending;
     if (!isCurrent) {
       return Future.value(const SessionStartingOutcome.superseded());
@@ -74,6 +79,9 @@ class SessionStartingHandle extends ChangeNotifier {
       final outcome = isCurrent
           ? result
           : const SessionStartingOutcome.superseded();
+      if (outcome.sessionId case final id? when limit != null) {
+        _ref.read(sessionTimeLimitsProvider.notifier).set(id, limit);
+      }
       _pending = null;
       if (!_disposed) notifyListeners();
       completion.complete(outcome);

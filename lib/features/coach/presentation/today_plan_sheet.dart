@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +8,7 @@ import '../../session/session_starting.dart';
 import '../coach_providers.dart';
 import '../domain/today_plan.dart';
 import '../domain/workout_plan.dart';
+import 'plan_parts.dart';
 
 /// Opens [showTodayPlan]; the plain start control beside it stays one tap.
 class PlanWorkoutButton extends StatelessWidget {
@@ -40,20 +39,23 @@ Future<void> showTodayPlan(
 ) async {
   final opening = PresentationOpening.capture(context);
   if (!opening.isCurrent || !starting.isCurrent) return;
-  final choice = await showModalBottomSheet<({List<SessionPlanEntry>? plan})>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    useSafeArea: true,
-    builder: (_) => _TodayPlanSheet(starting: starting),
-  );
+  final choice =
+      await showModalBottomSheet<
+        ({List<SessionPlanEntry>? plan, Duration? limit})
+      >(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (_) => _TodayPlanSheet(starting: starting),
+      );
   if (choice == null ||
       !context.mounted ||
       !starting.isCurrent ||
       !opening.isCurrent) {
     return;
   }
-  await startWorkout(context, starting, plan: choice.plan);
+  await startWorkout(context, starting, plan: choice.plan, limit: choice.limit);
 }
 
 class _TodayPlanSheet extends ConsumerStatefulWidget {
@@ -66,28 +68,11 @@ class _TodayPlanSheet extends ConsumerStatefulWidget {
 }
 
 class _TodayPlanSheetState extends ConsumerState<_TodayPlanSheet> {
-  static const _quickChoices = [30, 45, 60];
-  static const _step = 5;
-  static const _shortest = 10;
-  static const _longest = 180;
-
   /// Null means the full workout.
   int? _minutes;
 
-  void _choose(int? minutes) => setState(() => _minutes = minutes);
-
-  /// Moves to the neighbouring multiple of five.
-  void _nudge(int direction, WorkoutPlan? plan) {
-    final from = _minutes ?? (plan == null ? 60 : _wholeMinutes(plan.estimate));
-    final next = direction > 0
-        ? (from ~/ _step + 1) * _step
-        : ((from - 1) ~/ _step) * _step;
-    _choose(next.clamp(_shortest, _longest));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final templateId = widget.starting.templateId;
     final current =
         identical(
@@ -116,58 +101,14 @@ class _TodayPlanSheetState extends ConsumerState<_TodayPlanSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    'How long have you got?',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    for (final choice in _quickChoices)
-                      ChoiceChip(
-                        label: Text('$choice min'),
-                        selected: minutes == choice,
-                        onSelected: (_) => _choose(choice),
-                      ),
-                    ChoiceChip(
-                      label: const Text('Full workout'),
-                      selected: minutes == null,
-                      onSelected: (_) => _choose(null),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: '5 minutes less',
-                      icon: const Icon(Icons.remove),
-                      onPressed: minutes == _shortest
-                          ? null
-                          : () => _nudge(-1, plan),
-                    ),
-                    Expanded(
-                      child: Text(
-                        minutes == null
-                            ? 'As long as it takes'
-                            : '$minutes min',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleSmall,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '5 minutes more',
-                      icon: const Icon(Icons.add),
-                      onPressed: minutes == _longest
-                          ? null
-                          : () => _nudge(1, plan),
-                    ),
-                  ],
+                MinutesChooser(
+                  title: 'How long have you got?',
+                  minutes: minutes,
+                  estimate: plan?.estimate,
+                  quickChoices: const [30, 45, 60],
+                  shortest: 10,
+                  noLimit: 'Full workout',
+                  onChanged: (minutes) => setState(() => _minutes = minutes),
                 ),
                 const Divider(height: 24),
                 if (!current)
@@ -196,6 +137,7 @@ class _TodayPlanSheetState extends ConsumerState<_TodayPlanSheet> {
                     plan: minutes == null || !changesTemplate(plan!)
                         ? null
                         : sessionPlanEntries(plan),
+                    limit: minutes == null ? null : Duration(minutes: minutes),
                   )),
             icon: const Icon(Icons.play_arrow),
             label: Text(minutes == null ? 'Start full workout' : 'Start'),
@@ -205,9 +147,6 @@ class _TodayPlanSheetState extends ConsumerState<_TodayPlanSheet> {
     );
   }
 }
-
-int _wholeMinutes(Duration duration) =>
-    math.max(1, (duration.inSeconds / 60).round());
 
 class _PlanPreview extends StatelessWidget {
   const _PlanPreview({required this.plan, required this.minutes});
@@ -232,7 +171,7 @@ class _PlanPreview extends StatelessWidget {
         Semantics(
           liveRegion: true,
           child: Text(
-            "Today's plan · about ${_wholeMinutes(plan.estimate)} min",
+            "Today's plan · about ${wholeMinutes(plan.estimate)} min",
             style: theme.textTheme.titleSmall,
           ),
         ),
@@ -240,7 +179,7 @@ class _PlanPreview extends StatelessWidget {
           Text('The shortest plan needs a little longer.', style: muted),
         const SizedBox(height: 4),
         for (final (index, exercise) in plan.included.indexed)
-          _PlanRow(
+          PlanRow(
             label: labels[index],
             paired: exercise.supersetGroup != null,
             name: exercise.source.name,
@@ -253,7 +192,7 @@ class _PlanPreview extends StatelessWidget {
           Text('Your template keeps them.', style: muted),
           const SizedBox(height: 4),
           for (final exercise in plan.leftOut)
-            _PlanRow(
+            PlanRow(
               label: exercise.source.orderLabel,
               paired: false,
               name: exercise.source.name,
@@ -262,72 +201,6 @@ class _PlanPreview extends StatelessWidget {
             ),
         ],
       ],
-    );
-  }
-}
-
-class _PlanRow extends StatelessWidget {
-  const _PlanRow({
-    required this.label,
-    required this.paired,
-    required this.name,
-    this.detail,
-    this.reason,
-    this.leftOut = false,
-  });
-
-  final String label;
-  final bool paired;
-  final String name;
-  final String? detail;
-  final String? reason;
-  final bool leftOut;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: paired
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerHighest,
-              child: Text(label, style: theme.textTheme.labelMedium),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: leftOut ? scheme.onSurfaceVariant : null,
-                    ),
-                  ),
-                  if (detail != null)
-                    Text(detail!, style: theme.textTheme.bodySmall),
-                  if (reason != null)
-                    Text(
-                      reason!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: leftOut
-                            ? scheme.onSurfaceVariant
-                            : scheme.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import '../../../core/domain/ids.dart';
 import '../domain/previous_session_exercise.dart';
 import '../domain/session_grid.dart';
 import '../domain/session_plan.dart';
+import '../domain/session_trim.dart';
 import 'completed_set_entry_lookup.dart';
 
 /// Persistence for live and historical workout sessions.
@@ -431,6 +432,102 @@ class SessionRepository {
         updatedAt: Value(now),
       ),
     );
+  }
+
+  /// Tombstones those of [setIds] still waiting to be done in this active
+  /// workout, and every exercise left with nothing done or to do. State is
+  /// read here, so a set logged since [setIds] was chosen stays. Returns null
+  /// when the workout has ended or nothing was removed.
+  Future<SessionTrim?> trimSession(String sessionId, Set<String> setIds) =>
+      _db.transaction(() async {
+        if (!await isActiveSession(sessionId)) return null;
+        final rows = await readGrid(sessionId);
+        final affected = <String>{};
+        final exerciseIds = <String>{};
+        final removed = <String>{};
+        for (final row in rows) {
+          final going = [
+            for (final set in row.sets)
+              if (set.status == SetStatus.pending && setIds.contains(set.id))
+                set.id,
+          ];
+          if (going.isEmpty) continue;
+          affected.add(row.exercise.id);
+          final stays = row.sets.any(
+            (set) =>
+                set.status == SetStatus.completed ||
+                (set.status == SetStatus.pending && !going.contains(set.id)),
+          );
+          if (stays) {
+            removed.addAll(going);
+          } else {
+            exerciseIds.add(row.exercise.id);
+            removed.addAll(row.sets.map((set) => set.id));
+          }
+        }
+        if (removed.isEmpty) return null;
+        await _workoutRows.removeSessionWork(
+          exerciseIds: exerciseIds,
+          setIds: removed,
+        );
+        return SessionTrim(
+          sessionId: sessionId,
+          exerciseIds: exerciseIds,
+          setIds: removed,
+          affectedExerciseIds: affected,
+          rests: await _restoreRestsAlone(rows, exerciseIds, removed),
+        );
+      });
+
+  /// Puts back what one [trimSession] removed. Returns false when the workout
+  /// has ended since.
+  Future<bool> undoTrim(SessionTrim trim) => _db.transaction(() async {
+    if (!await isActiveSession(trim.sessionId)) return false;
+    await _workoutRows.restoreSessionWork(
+      exerciseIds: trim.exerciseIds,
+      setIds: trim.setIds,
+    );
+    for (final MapEntry(key: id, value: rest) in trim.rests.entries) {
+      await (_db.update(
+        _db.sessionExercises,
+      )..where((e) => e.id.equals(id))).write(
+        SessionExercisesCompanion(
+          plannedRestSeconds: Value(rest),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    }
+    return true;
+  });
+
+  /// An exercise whose superset partners were all left out goes on alone, so
+  /// it needs its full rest. Returns the rests it had, by exercise.
+  Future<Map<String, int>> _restoreRestsAlone(
+    List<SessionGridRow> rows,
+    Set<String> goneExercises,
+    Set<String> goneSets,
+  ) async {
+    final now = DateTime.now();
+    bool goesOn(SessionGridRow row) => row.sets.any(
+      (set) => set.status == SetStatus.pending && !goneSets.contains(set.id),
+    );
+    final before = <String, int>{};
+    for (final row in rows) {
+      final group = row.exercise.supersetGroup;
+      if (group == null || !goesOn(row)) continue;
+      final partners = rows.where(
+        (other) =>
+            other.exercise.supersetGroup == group &&
+            other.exercise.id != row.exercise.id,
+      );
+      if (partners.any(goesOn) ||
+          !partners.any((p) => goneExercises.contains(p.exercise.id))) {
+        continue;
+      }
+      before[row.exercise.id] = row.exercise.plannedRestSeconds;
+      await _restoreRest(row.exercise, now);
+    }
+    return before;
   }
 
   /// Records a set, including optional RPE and lengthened partials.

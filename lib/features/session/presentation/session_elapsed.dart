@@ -24,9 +24,11 @@ class SessionElapsed extends ConsumerWidget {
           color: theme.colorScheme.onSurfaceVariant,
         ),
         const SizedBox(width: 6),
-        Text(
-          'Elapsed ${liveWorkoutElapsedLabel(elapsed)}',
-          style: theme.textTheme.bodyMedium,
+        Flexible(
+          child: Text(
+            'Elapsed ${liveWorkoutElapsedLabel(elapsed)}',
+            style: theme.textTheme.bodyMedium,
+          ),
         ),
       ],
     );

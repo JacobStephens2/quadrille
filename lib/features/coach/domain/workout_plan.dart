@@ -89,6 +89,7 @@ class PlanExercise {
     this.category,
     this.missedInARow = 0,
     this.secondsPerSet,
+    this.setsDone = 0,
   });
 
   final String id;
@@ -114,6 +115,10 @@ class PlanExercise {
   /// Observed work plus changeover for one whole set (both sides), without
   /// rest. Replaces the built-in guess.
   final double? secondsPerSet;
+
+  /// Sets already completed when a workout is refitted while under way. They
+  /// come before [sets], which then counts only what is still to do.
+  final int setsDone;
 }
 
 /// The main thing that happened to an exercise. [PlannedExercise.reason]
@@ -218,6 +223,26 @@ double learnPace(List<({Duration actual, Duration estimate})> past) {
   return math.pow(median, trust).toDouble().clamp(0.6, 1.8);
 }
 
+/// Today's pace for refitting a workout that is under way: [usual], moved
+/// towards how long the sets done so far really took. The longer the measured
+/// stretch, the more it counts: after ten minutes as much as every earlier
+/// workout together. Nonsense, such as a stretch with a long phone call or
+/// sets logged all at once, is ignored as in [learnPace].
+double paceToday(
+  double usual, {
+  required Duration actual,
+  required Duration estimate,
+}) {
+  if (estimate <= Duration.zero) return usual;
+  final ratio = actual.inMilliseconds / estimate.inMilliseconds;
+  if (ratio < 0.4 || ratio > 2.5) return usual;
+  final trust = estimate.inSeconds / (estimate.inSeconds + 600);
+  return (math.pow(usual, 1 - trust) * math.pow(ratio, trust)).toDouble().clamp(
+    0.6,
+    1.8,
+  );
+}
+
 /// Fits [template] into [available], or only estimates it when that is null.
 ///
 /// In this order of importance the plan
@@ -231,11 +256,18 @@ double learnPace(List<({Duration actual, Duration estimate})> past) {
 ///
 /// A superset stays whole, or is left out whole, unless the whole of it could
 /// not fit even on its own. Otherwise the template's order is kept.
+///
+/// With [underWay], [template] is what is left of a workout: the order stays
+/// exactly as it is, nothing is newly paired, supersets lose whole rounds, and
+/// an exercise with [PlanExercise.setsDone] may lose all its remaining sets.
+/// [openingAhead] then says whether the opening exercise is still to come.
 WorkoutPlan planWorkout(
   List<PlanExercise> template, {
   Duration? available,
   double pace = 1.0,
   Duration setup = planDefaultSetup,
+  bool underWay = false,
+  bool openingAhead = true,
 }) {
   final unchanged = [
     for (final exercise in template)
@@ -246,14 +278,19 @@ WorkoutPlan planWorkout(
       ),
   ];
   final full = estimateWorkout(unchanged, pace: pace, setup: setup);
-  final overdue = template.any((e) => e.missedInARow >= planOverdueMisses);
+  final overdue =
+      !underWay && template.any((e) => e.missedInARow >= planOverdueMisses);
   if (template.isEmpty ||
       available == null ||
       (full <= available && !overdue)) {
     return WorkoutPlan(included: unchanged, leftOut: const [], estimate: full);
   }
 
-  final planner = _Planner(template);
+  final planner = _Planner(
+    template,
+    underWay: underWay,
+    openingAhead: openingAhead,
+  );
   final List<_Choice> chosen;
   if (full <= available) {
     chosen = [
@@ -380,7 +417,7 @@ class _Choice {
 }
 
 class _Planner {
-  _Planner(this.template) {
+  _Planner(this.template, {this.underWay = false, this.openingAhead = true}) {
     final byGroup = <String, _Block>{};
     for (var i = 0; i < template.length; i++) {
       final group = _groupOf(template[i].supersetGroup);
@@ -397,6 +434,8 @@ class _Planner {
   }
 
   final List<PlanExercise> template;
+  final bool underWay;
+  final bool openingAhead;
   final List<_Block> blocks = [];
   late final List<double> weights;
 
@@ -406,23 +445,27 @@ class _Planner {
     final last = template.length - 1;
     var weight = last == 0 ? 2.0 : 2 - i / last;
     if (_isHeavy(template[i])) weight *= _heavyFactor;
-    if (i == 0) weight *= _openingFactor;
-    if (template[i].missedInARow > 0) weight *= _missedOnceFactor;
+    if (i == 0 && openingAhead) weight *= _openingFactor;
+    if (_missed(i) > 0) weight *= _missedOnceFactor;
     return weight;
   }
+
+  /// One set today is enough for an exercise not to be missed again.
+  int _missed(int i) => template[i].setsDone > 0 ? 0 : template[i].missedInARow;
 
   /// Large enough to outweigh every ordinary consideration, and growing with
   /// each miss so that nothing can be passed over for ever.
   double _overdueValue(int i) {
-    final missed = template[i].missedInARow;
+    final missed = _missed(i);
     if (missed < planOverdueMisses) return 0;
     return 1000.0 * math.pow(4, math.min(missed, 12) - planOverdueMisses);
   }
 
   /// The first two sets do most of the good; each later one adds less.
   double _valueOf(int i, int sets) {
-    var value = _presenceValue;
-    for (var set = 1; set <= sets; set++) {
+    final done = template[i].setsDone;
+    var value = done > 0 ? 0.0 : _presenceValue;
+    for (var set = done + 1; set <= done + sets; set++) {
       value += switch (set) {
         <= 2 => 1.0,
         3 => 0.8,
@@ -430,10 +473,15 @@ class _Planner {
         _ => 0.3,
       };
     }
-    return weights[i] * value + _overdueValue(i);
+    // An opening lift cut off after one set would waste its warm-up.
+    final secondSet =
+        i == 0 && openingAhead && done > 0 && done + sets >= planMinimumSets;
+    return weights[i] * value + _overdueValue(i) + (secondSet ? 500 : 0);
   }
 
-  int _minimum(int i) => math.min(template[i].sets, planMinimumSets);
+  int _minimum(int i) => template[i].setsDone > 0
+      ? 0
+      : math.min(template[i].sets, planMinimumSets);
 
   int _slots(List<int> members, List<int> sets) =>
       ((_blockSeconds([for (final i in members) template[i]], sets) +
@@ -443,6 +491,19 @@ class _Planner {
 
   /// Every sensible number of sets for [members].
   Iterable<List<int>> _setChoices(List<int> members) sync* {
+    if (underWay && members.length > 1) {
+      // Partners stop after the same round, so neither goes on alone.
+      final most = members
+          .map((i) => template[i].setsDone + template[i].sets)
+          .reduce(math.max);
+      for (var last = most; last >= 0; last--) {
+        yield [
+          for (final i in members)
+            (last - template[i].setsDone).clamp(_minimum(i), template[i].sets),
+        ];
+      }
+      return;
+    }
     var combinations = 1;
     for (final i in members) {
       combinations *= template[i].sets - _minimum(i) + 1;
@@ -565,7 +626,7 @@ class _Planner {
       var (value, chosen) = _fill(current, capacity, cache);
       // Add the pairing that helps most, until none does.
       final pairs = <(int, int), _Block>{};
-      while (true) {
+      while (!underWay) {
         List<_Block>? better;
         final singles = [
           for (final block in current)
@@ -599,18 +660,20 @@ class _Planner {
     }
     // Not even one exercise fits: offer the shortest.
     var shortest = 0;
-    int slots(int i) => _slots([i], [_minimum(i)]);
+    int fewest(int i) => math.max(1, _minimum(i));
+    int slots(int i) => _slots([i], [fewest(i)]);
     for (var i = 1; i < template.length; i++) {
       if (slots(i) < slots(shortest)) shortest = i;
     }
     final block = blocks.firstWhere((b) => b.members.contains(shortest));
     return [
-      _Choice(block, [shortest], [_minimum(shortest)], 0),
+      _Choice(block, [shortest], [fewest(shortest)], 0),
     ];
   }
 
   (List<PlannedExercise>, List<PlannedExercise>) arrange(List<_Choice> chosen) {
     bool isOverdue(_Choice c) =>
+        !underWay &&
         c.members.any((i) => template[i].missedInARow >= planOverdueMisses);
     // The opening exercise keeps its place, because it needs the freshest
     // legs and arms; overdue work comes straight after it.
@@ -635,7 +698,14 @@ class _Planner {
     }
 
     final included = <PlannedExercise>[];
-    final present = <int>{for (final c in chosen) ...c.members};
+    // Only work under way can be left with no more sets.
+    bool stops(_Choice c, int k) =>
+        c.sets[k] == 0 && template[c.members[k]].setsDone > 0;
+    final present = <int>{
+      for (final c in chosen)
+        for (var k = 0; k < c.members.length; k++)
+          if (!stops(c, k)) c.members[k],
+    };
     for (var at = 0; at < ordered.length; at++) {
       final choice = ordered[at];
       // It goes ahead of something the sheet has first, whether that comes
@@ -648,6 +718,7 @@ class _Planner {
           ).any((i) => !placed.contains(i));
       final group = choice.block.isNewPair ? newGroup() : null;
       for (var k = 0; k < choice.members.length; k++) {
+        if (stops(choice, k)) continue;
         final i = choice.members[k];
         final source = template[i];
         final reasons = <String>[];

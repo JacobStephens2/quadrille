@@ -7,6 +7,7 @@ import 'package:quadrille/app/theme.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/features/session/domain/session_grid.dart';
 import 'package:quadrille/features/session/presentation/primer_dialog.dart';
+import 'package:quadrille/features/session/session_time_limit.dart';
 import 'package:quadrille/features/templates/presentation/template_detail_screen.dart';
 import 'package:quadrille/features/today/presentation/today_screen.dart';
 
@@ -115,6 +116,13 @@ void main() {
       final rows = await started(tester);
       expect(rows.length, lessThan(5));
       expect(rows, isNotEmpty);
+      // Remembered, to notice when the workout runs over.
+      expect(
+        f.container
+            .read(sessionTimeLimitsProvider)[rows.first.exercise.sessionId]!
+            .limit,
+        const Duration(minutes: 30),
+      );
       final template = await tester.runAsync(
         () => f.a.select(f.a.templateExercises).get(),
       );
@@ -134,6 +142,7 @@ void main() {
     await skipPrimer(tester);
     expect(await started(tester), hasLength(5));
     expect(f.aRepository.submissions, 1);
+    expect(f.container.read(sessionTimeLimitsProvider), isEmpty);
   });
 
   testWidgets('the stepper moves in fives and closing starts nothing', (

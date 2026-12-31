@@ -6,6 +6,8 @@ import '../../../shared/presentation/presentation_opening.dart';
 import '../../coach/coach_providers.dart';
 import '../../coach/exercise_adjusting.dart';
 import '../../coach/presentation/busy_exercise_offer.dart';
+import '../../coach/presentation/fit_whats_left.dart';
+import '../../coach/workout_refitting.dart';
 import '../../timer/presentation/rest_timer_banner.dart';
 import '../../timer/timer_providers.dart';
 import '../domain/session_grid.dart';
@@ -32,6 +34,9 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
 
   /// Session exercises reported busy here and not dealt with yet.
   final _busy = <String>{};
+
+  /// The latest refit, while it can still be undone from here.
+  ({WorkoutRefitting refitting, WorkoutRefit refit})? _fitted;
 
   String get sessionId => widget.sessionId;
 
@@ -67,6 +72,11 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               )
               .firstOrNull;
     final adjusting = ref.watch(exerciseAdjustingProvider);
+    final refitting = ref.watch(workoutRefittingProvider);
+    final fitted = identical(_fitted?.refitting, refitting) ? _fitted : null;
+    final canFit =
+        session != null &&
+        (grid.value ?? const []).any((row) => row.hasPendingSets);
     final notes = session?.generalNotes;
     final ending = ref.watch(sessionEndingProvider(sessionId));
     return ListenableBuilder(
@@ -104,6 +114,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
         return Scaffold(
           appBar: AppBar(
             leading: IconButton(
+              tooltip: 'Back to Today',
               icon: const Icon(Icons.close),
               onPressed: () => context.go('/'),
             ),
@@ -112,10 +123,16 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               SessionNotesAction(sessionId: sessionId),
               PopupMenuButton<String>(
                 enabled: !pending,
-                onSelected: (_) =>
-                    _confirmEnding(ending, SessionEndingIntent.discard),
-                itemBuilder: (_) => const [
+                onSelected: (action) => action == 'fit'
+                    ? _fit(refitting)
+                    : _confirmEnding(ending, SessionEndingIntent.discard),
+                itemBuilder: (_) => [
                   PopupMenuItem(
+                    value: 'fit',
+                    enabled: canFit,
+                    child: const Text("Fit what's left"),
+                  ),
+                  const PopupMenuItem(
                     value: 'discard',
                     child: Text('Discard session'),
                   ),
@@ -165,7 +182,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(child: Text('Error: $e')),
             data: (rows) {
-              return ListView(
+              final list = ListView(
                 padding: EdgeInsets.only(
                   top: 6,
                   bottom: showingStatus ? 6 : 96,
@@ -238,11 +255,60 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                     ),
                 ],
               );
+              // Above the list, so it is seen at any exercise.
+              return Column(
+                children: [
+                  if (!pending)
+                    FitStrip(
+                      sessionId: sessionId,
+                      onFit: () => _fit(refitting),
+                      onUndo: fitted == null ? null : () => _undoFit(fitted),
+                      onKeep: () => setState(() => _fitted = null),
+                    ),
+                  Expanded(child: list),
+                ],
+              );
             },
           ),
         );
       },
     );
+  }
+
+  Future<void> _fit(WorkoutRefitting refitting) async {
+    final refit = await showFitWhatsLeft(
+      context,
+      opening: refitting.open(sessionId),
+    );
+    if (refit == null || !mounted) return;
+    setState(() => _fitted = (refitting: refitting, refit: refit));
+  }
+
+  Future<void> _undoFit(
+    ({WorkoutRefitting refitting, WorkoutRefit refit}) fitted,
+  ) async {
+    final presentation = PresentationOpening.capture(context);
+    final opening = fitted.refitting.open(sessionId);
+    try {
+      final result = await opening.undo(fitted.refit);
+      if (!mounted || !opening.isCurrent) return;
+      if (result != WorkoutRefitState.failed && _fitted == fitted) {
+        setState(() => _fitted = null);
+      }
+      if (result != WorkoutRefitState.succeeded && presentation.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result == WorkoutRefitState.unavailable
+                  ? 'This workout has ended, so nothing was put back.'
+                  : 'Could not put the sets back. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      opening.release();
+    }
   }
 
   void _setBusy(String sessionExerciseId, bool busy) {

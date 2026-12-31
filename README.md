@@ -25,6 +25,8 @@ All on the device, with no signal needed:
   up to two one-tap alternatives. Nothing is logged until you log it.
 - **Fit to your time.** Say how long you have and see today's plan before starting: what
   moved up because you missed it, what is shortened or paired, and what is left out.
+- **Fit what's left.** Running late? Say how much longer you have during the workout, see
+  what stays, and undo it if you change your mind. Sets you have done are never touched.
 - **Busy equipment.** Swap an exercise for this workout only, or do it after the next one.
 
 ## Architecture at a glance

@@ -260,30 +260,41 @@ int missedInARow(TemplateExercise row, List<List<CompletedSetEntry>> earlier) {
     actual: end.difference(workout.first.workout.startedAt),
     estimate: estimateWorkout([
       for (final exercise in exercises.values)
-        PlannedExercise(
-          source: PlanExercise(
-            id: exercise.id,
-            name: exercise.displayName,
-            orderLabel: exercise.orderLabel,
-            sets: exercise.plannedSets,
-            restSeconds: exercise.plannedRestSeconds,
-            isUnilateral: exercise.isUnilateral,
-            repMin: exercise.repMin,
-            repMax: exercise.repMax,
-            durationSeconds: exercise.isDurationBased
-                ? _holdSeconds(
-                    exercise.durationMinSeconds,
-                    exercise.durationMaxSeconds,
-                    hasReps: false,
-                  )
-                : null,
-          ),
-          sets: sets[exercise.id]!,
-          supersetGroup: exercise.supersetGroup,
-        ),
+        plannedSessionExercise(exercise, sets[exercise.id]!),
     ]),
   );
 }
+
+/// [sets] of a session's exercise as the time model counts them.
+PlannedExercise plannedSessionExercise(
+  SessionExercise exercise,
+  int sets, {
+  int setsDone = 0,
+  int missedInARow = 0,
+}) => PlannedExercise(
+  source: PlanExercise(
+    id: exercise.id,
+    name: exercise.displayName,
+    orderLabel: exercise.orderLabel,
+    sets: sets,
+    setsDone: setsDone,
+    restSeconds: exercise.plannedRestSeconds,
+    supersetGroup: exercise.supersetGroup,
+    isUnilateral: exercise.isUnilateral,
+    repMin: exercise.repMin,
+    repMax: exercise.repMax,
+    durationSeconds: exercise.isDurationBased
+        ? _holdSeconds(
+            exercise.durationMinSeconds,
+            exercise.durationMaxSeconds,
+            hasReps: false,
+          )
+        : null,
+    missedInARow: missedInARow,
+  ),
+  sets: sets,
+  supersetGroup: exercise.supersetGroup,
+);
 
 /// The middle of a timed target, unless the row counts reps.
 int? _holdSeconds(int? min, int? max, {required bool hasReps}) {

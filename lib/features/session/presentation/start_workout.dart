@@ -12,10 +12,11 @@ Future<void> startWorkout(
   BuildContext context,
   SessionStartingHandle starting, {
   List<SessionPlanEntry>? plan,
+  Duration? limit,
 }) async {
   final opening = PresentationOpening.capture(context);
   if (!opening.isCurrent) return;
-  final outcome = await starting.start(plan: plan);
+  final outcome = await starting.start(plan: plan, limit: limit);
   if (!context.mounted || !starting.isCurrent || !opening.isCurrent) return;
   switch (outcome.status) {
     case SessionStartingStatus.started:
