@@ -8,9 +8,16 @@ import '../domain/equipment_busy_history.dart';
 import '../equipment_providers.dart';
 
 class EquipmentBusyButton extends ConsumerWidget {
-  const EquipmentBusyButton({super.key, required this.exerciseName});
+  const EquipmentBusyButton({
+    super.key,
+    required this.exerciseName,
+    this.onChanged,
+  });
 
   final String exerciseName;
+
+  /// Called with true once a report is saved and with false once it is undone.
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,12 +42,14 @@ class EquipmentBusyButton extends ConsumerWidget {
       );
       return;
     }
+    onChanged?.call(true);
     _EquipmentBusySnackBar.show(
       messenger,
       SnackBarAction(
         label: 'Undo',
         onPressed: () async {
           final undone = await result.undo();
+          if (undone) onChanged?.call(false);
           if (!undone && context.mounted && result.isCurrent) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(

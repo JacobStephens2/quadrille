@@ -8,6 +8,7 @@ import '../../../core/domain/enums.dart';
 import '../../../core/domain/ids.dart';
 import '../domain/previous_session_exercise.dart';
 import '../domain/session_grid.dart';
+import '../domain/session_plan.dart';
 import 'completed_set_entry_lookup.dart';
 
 /// Persistence for live and historical workout sessions.
@@ -150,7 +151,21 @@ class SessionRepository {
 
   /// Starts a new session from a template: copies the template's exercise rows
   /// into `session_exercises` and pre-creates `plannedSets` empty set rows.
-  Future<String> startFromTemplate(String templateId) async {
+  Future<String> startFromTemplate(String templateId) =>
+      _startSnapshot(templateId, null);
+
+  /// Starts a session with only the planned rows, in the planned order, set
+  /// counts and superset groups. The template itself is never changed. Rows
+  /// deleted since the plan was made are dropped.
+  Future<String> startPlanned(
+    String templateId,
+    List<SessionPlanEntry> plan,
+  ) => _startSnapshot(templateId, plan);
+
+  Future<String> _startSnapshot(
+    String templateId,
+    List<SessionPlanEntry>? plan,
+  ) {
     return _db.transaction(() async {
       final template = await (_db.select(_db.workoutTemplates)
             ..where((t) => t.id.equals(templateId)))
@@ -159,6 +174,12 @@ class SessionRepository {
             ..where((e) => e.templateId.equals(templateId) & e.deletedAt.isNull())
             ..orderBy([(e) => OrderingTerm(expression: e.sortIndex)]))
           .get();
+      final snapshots = plan == null
+          ? templateRows
+          : _plannedRows(templateRows, plan);
+      if (plan != null && snapshots.isEmpty) {
+        throw StateError('No planned exercise is still in this template.');
+      }
       final unit = (await _db.select(_db.appSettingsTable).getSingle()).units;
 
       final now = DateTime.now();
@@ -176,7 +197,7 @@ class SessionRepository {
             ),
           );
 
-      for (final row in templateRows) {
+      for (final row in snapshots) {
         final sessionExerciseId = newId();
         await _db.into(_db.sessionExercises).insert(
               SessionExercisesCompanion.insert(
@@ -219,6 +240,185 @@ class SessionRepository {
       }
       return sessionId;
     });
+  }
+
+  /// Template rows as they will be snapshotted for one planned workout.
+  List<TemplateExercise> _plannedRows(
+    List<TemplateExercise> templateRows,
+    List<SessionPlanEntry> plan,
+  ) {
+    final byId = {for (final row in templateRows) row.id: row};
+    final live = [
+      for (final entry in plan)
+        if (entry.sets > 0 && byId.containsKey(entry.templateExerciseId)) entry,
+    ];
+    final order = planOrder([for (final entry in live) entry.supersetGroup]);
+    return [
+      for (final (index, entry) in live.indexed)
+        byId[entry.templateExerciseId]!.copyWith(
+          orderLabel: order[index].label,
+          sortIndex: order[index].sortIndex,
+          supersetGroup: Value(
+            order[index].isSupersetMember ? order[index].groupKey : null,
+          ),
+          targetSets: entry.sets,
+          restSeconds: entry.restSeconds,
+        ),
+    ];
+  }
+
+  /// The live row and live siblings of a live active session, or null when the
+  /// row can no longer be adjusted because one of its sets is completed.
+  Future<({SessionExercise exercise, List<SessionGridRow> rows})?>
+  _readAdjustable(String sessionExerciseId) async {
+    final exercise =
+        await (_db.select(_db.sessionExercises)..where(
+              (e) => e.id.equals(sessionExerciseId) & e.deletedAt.isNull(),
+            ))
+            .getSingleOrNull();
+    if (exercise == null || !await isActiveSession(exercise.sessionId)) {
+      return null;
+    }
+    final rows = await readGrid(exercise.sessionId);
+    final row = rows.firstWhere((row) => row.exercise.id == exercise.id);
+    return row.canAdjust ? (exercise: exercise, rows: rows) : null;
+  }
+
+  /// Replaces an unstarted exercise in this session's snapshot only. Its sets,
+  /// rest and place stay. It stops referring to the template row, so the
+  /// replacement's numbers never appear as that row's history and the planned
+  /// exercise counts as missed. Returns false when it can no longer be swapped.
+  Future<bool> swapExercise(
+    String sessionExerciseId, {
+    required String displayName,
+    required LoadKind loadKind,
+    required bool isUnilateral,
+    bool? uses45LbBarbell,
+    int? holdMinSeconds,
+    int? holdMaxSeconds,
+  }) => _db.transaction(() async {
+    final target = await _readAdjustable(sessionExerciseId);
+    if (target == null) return false;
+    final now = DateTime.now();
+    final exercise = target.exercise;
+    final timed = loadKind == LoadKind.timeOnly || holdMinSeconds != null;
+    // A target measured the other way has no meaning for the replacement.
+    final keepsReps = !timed && !exercise.isDurationBased;
+    final keepsHold =
+        timed &&
+        exercise.isDurationBased &&
+        exercise.durationMinSeconds != null;
+    await (_db.update(
+      _db.sessionExercises,
+    )..where((e) => e.id.equals(sessionExerciseId))).write(
+      SessionExercisesCompanion(
+        sourceTemplateExerciseId: const Value(null),
+        displayName: Value(displayName),
+        loadKind: Value(loadKind),
+        isUnilateral: Value(isUnilateral),
+        uses45LbBarbell: Value(uses45LbBarbell),
+        plannedNotes: const Value(null),
+        repMin: keepsReps ? const Value.absent() : const Value(null),
+        repMax: keepsReps ? const Value.absent() : const Value(null),
+        durationMinSeconds: keepsHold
+            ? const Value.absent()
+            : Value(holdMinSeconds),
+        durationMaxSeconds: keepsHold
+            ? const Value.absent()
+            : Value(holdMaxSeconds),
+        updatedAt: Value(now),
+      ),
+    );
+    // Skipped sets may hold the replaced exercise's weight. Untouched ones keep
+    // their timestamp, so they never win over a set logged on another device.
+    await (_db.update(_db.setEntries)..where(
+          (s) =>
+              s.sessionExerciseId.equals(sessionExerciseId) &
+              s.status.equalsValue(SetStatus.pending).not() &
+              s.deletedAt.isNull(),
+        ))
+        .write(
+          SetEntriesCompanion(
+            status: const Value(SetStatus.pending),
+            weight: const Value(null),
+            reps: const Value(null),
+            leftReps: const Value(null),
+            rightReps: const Value(null),
+            rpe: const Value(null),
+            partials: const Value(null),
+            notes: const Value(null),
+            updatedAt: Value(now),
+          ),
+        );
+    return true;
+  });
+
+  /// Moves an unstarted exercise after the next unfinished one in this
+  /// session. Returns false when nothing unfinished follows it.
+  Future<bool> postponeExercise(String sessionExerciseId) =>
+      _db.transaction(() async {
+        final target = await _readAdjustable(sessionExerciseId);
+        if (target == null) return false;
+        final moved = postponedOrder(target.rows, sessionExerciseId);
+        if (moved == null) return false;
+        final now = DateTime.now();
+        var previous = -1;
+        final indexes = [
+          for (final row in target.rows) row.exercise.sortIndex,
+        ]..sort();
+        for (final (position, exercise) in moved.order.indexed) {
+          // Rows sharing a label may share an index, which would lose the move.
+          previous = indexes[position] > previous
+              ? indexes[position]
+              : previous + 1;
+          final leavesGroup =
+              moved.leavesSuperset && exercise.id == sessionExerciseId;
+          if (exercise.sortIndex == previous && !leavesGroup) continue;
+          await (_db.update(
+            _db.sessionExercises,
+          )..where((e) => e.id.equals(exercise.id))).write(
+            SessionExercisesCompanion(
+              sortIndex: Value(previous),
+              supersetGroup: leavesGroup
+                  ? const Value(null)
+                  : const Value.absent(),
+              updatedAt: Value(now),
+            ),
+          );
+        }
+        if (moved.leavesSuperset) {
+          final partners = target.rows
+              .map((row) => row.exercise)
+              .where((e) => e.supersetGroup == target.exercise.supersetGroup)
+              .toList();
+          // A pair splits up; a larger superset goes on without this one.
+          for (final exercise
+              in partners.length == 2 ? partners : [target.exercise]) {
+            await _restoreRest(exercise, now);
+          }
+        }
+        return true;
+      });
+
+  /// A planned pair rests only while walking to the partner. An exercise that
+  /// goes on alone needs at least its template row's rest again.
+  Future<void> _restoreRest(SessionExercise exercise, DateTime now) async {
+    final sourceId = exercise.sourceTemplateExerciseId;
+    if (sourceId == null) return;
+    final source = await (_db.select(
+      _db.templateExercises,
+    )..where((e) => e.id.equals(sourceId))).getSingleOrNull();
+    if (source == null || source.restSeconds <= exercise.plannedRestSeconds) {
+      return;
+    }
+    await (_db.update(
+      _db.sessionExercises,
+    )..where((e) => e.id.equals(exercise.id))).write(
+      SessionExercisesCompanion(
+        plannedRestSeconds: Value(source.restSeconds),
+        updatedAt: Value(now),
+      ),
+    );
   }
 
   /// Records a set, including optional RPE and lengthened partials.

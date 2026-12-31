@@ -89,6 +89,22 @@ Creating a workout by snapshotting a reusable template within its invoking
 Local profile generation. Duplicate requests for the same template share only
 the pending start; retirement makes its result obsolete.
 
+## Workout plan
+
+Today's version of a template, fitted to the time the lifter has: exercises in
+the order to do them, with set counts and superset groups, and the ones left
+out. It is made from the template, earlier misses and the lifter's own pace,
+and is never stored. Session starting may snapshot only a plan's exercises,
+relabelled in planned order; the template never changes. Starting without a
+plan snapshots the full template.
+
+## Missed exercise
+
+A template exercise with no eligible Set entry in a completed workout of its
+template, whether skipped, swapped or left out by a Workout plan. Misses in a
+row count back from the latest such workout that has any eligible Set entry,
+and stop at workouts older than the exercise row.
+
 ## Workout duration
 
 The overall length of one workout session, from Session starting to Session
@@ -142,6 +158,24 @@ use when wanted. Reports belong to one Local profile and match exercise display
 names case-insensitively, like Exercise history. They retain the gym's original
 weekday/hour, survive discarded workouts, and can be undone. Busy times count
 reports by weekday and hour; they do not estimate occupancy or quiet times.
+
+## Exercise adjusting
+
+Swapping an exercise of the active workout for another catalog exercise, or
+moving it behind the next unfinished one ("Do it later"), while none of its
+sets is completed. It changes only that session's snapshot, within the Local
+profile generation captured when the interaction opens. A swapped exercise no
+longer refers to its template row, so its history follows its new name and the
+planned exercise counts as missed.
+
+## Next-set suggestion
+
+Up to three choices of weight and reps for one unlogged Set entry, best first,
+each with a plain reason. They come from eligible earlier Set entries for the
+same display name that are measured the same way (load, assistance or machine
+setting), converted to the set's unit and using the weaker side, plus the sets
+done today. Timed exercises get none. The first choice prefills the Set-entry
+draft unless the set already holds input; only the lifter logs it.
 
 ## Set-entry draft
 

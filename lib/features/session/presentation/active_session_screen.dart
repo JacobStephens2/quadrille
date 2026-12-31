@@ -3,8 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/presentation/presentation_opening.dart';
+import '../../coach/coach_providers.dart';
+import '../../coach/exercise_adjusting.dart';
+import '../../coach/presentation/busy_exercise_offer.dart';
 import '../../timer/presentation/rest_timer_banner.dart';
 import '../../timer/timer_providers.dart';
+import '../domain/session_grid.dart';
 import '../session_ending.dart';
 import '../session_providers.dart';
 import 'session_elapsed.dart';
@@ -26,6 +30,9 @@ class ActiveSessionScreen extends ConsumerStatefulWidget {
 class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
   SessionEndingHandle? _pendingEnding;
 
+  /// Session exercises reported busy here and not dealt with yet.
+  final _busy = <String>{};
+
   String get sessionId => widget.sessionId;
 
   @override
@@ -42,6 +49,24 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
     final showingRestTimer = ref.watch(
       activeTimerProvider.select((timer) => timer.value != null),
     );
+    // Keep every exercise's history loaded, so any set opens with its choices.
+    if (session != null) {
+      ref.watch(lifterHabitsProvider(sessionId));
+      for (final row in grid.value ?? const <SessionGridRow>[]) {
+        ref.watch(coachEntriesProvider(row.exercise.displayName));
+      }
+    }
+    final suggestion = next == null
+        ? null
+        : ref
+              .watch(
+                nextSetChoicesProvider((
+                  sessionId: sessionId,
+                  setId: next.set.id,
+                )),
+              )
+              .firstOrNull;
+    final adjusting = ref.watch(exerciseAdjustingProvider);
     final notes = session?.generalNotes;
     final ending = ref.watch(sessionEndingProvider(sessionId));
     return ListenableBuilder(
@@ -173,8 +198,32 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                     SessionExerciseCard(
                       row: row,
                       nextSetId: next?.set.id,
-                      onTapSet: (set) =>
-                          showSetEntrySheet(context, row: row, set: set),
+                      onTapSet: (set) => showSetEntrySheet(
+                        context,
+                        row: row,
+                        set: set,
+                        choices: ref.read(
+                          nextSetChoicesProvider((
+                            sessionId: sessionId,
+                            setId: set.id,
+                          )),
+                        ),
+                      ),
+                      suggestion: next?.exercise.id == row.exercise.id
+                          ? suggestion
+                          : null,
+                      onBusyChanged: (busy) => _setBusy(row.exercise.id, busy),
+                      busyOffer:
+                          _busy.contains(row.exercise.id) && row.canAdjust
+                          ? BusyExerciseOffer(
+                              onSwap: () => _swap(adjusting, row),
+                              onLater:
+                                  postponedOrder(rows, row.exercise.id) == null
+                                  ? null
+                                  : () => _postpone(adjusting, row),
+                              onDismiss: () => _setBusy(row.exercise.id, false),
+                            )
+                          : null,
                       onAddSet: () => ref
                           .read(sessionRepositoryProvider)
                           .addSet(row.exercise.id),
@@ -194,6 +243,55 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
         );
       },
     );
+  }
+
+  void _setBusy(String sessionExerciseId, bool busy) {
+    if (!mounted) return;
+    setState(() {
+      busy ? _busy.add(sessionExerciseId) : _busy.remove(sessionExerciseId);
+    });
+  }
+
+  Future<void> _swap(ExerciseAdjusting adjusting, SessionGridRow row) async {
+    final swapped = await showExerciseSwap(
+      context,
+      opening: adjusting.open(
+        sessionId: sessionId,
+        sessionExerciseId: row.exercise.id,
+      ),
+      exerciseName: row.exercise.displayName,
+    );
+    if (swapped) _setBusy(row.exercise.id, false);
+  }
+
+  Future<void> _postpone(
+    ExerciseAdjusting adjusting,
+    SessionGridRow row,
+  ) async {
+    final presentation = PresentationOpening.capture(context);
+    final opening = adjusting.open(
+      sessionId: sessionId,
+      sessionExerciseId: row.exercise.id,
+    );
+    try {
+      final result = await opening.postpone();
+      if (!mounted || !opening.isCurrent) return;
+      if (result == ExerciseAdjustingState.succeeded) {
+        _setBusy(row.exercise.id, false);
+      } else if (presentation.isCurrent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result == ExerciseAdjustingState.unavailable
+                  ? 'This exercise can no longer be moved.'
+                  : 'Could not move this exercise. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      opening.release();
+    }
   }
 
   Future<void> _confirmEnding(

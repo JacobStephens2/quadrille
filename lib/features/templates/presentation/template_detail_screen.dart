@@ -7,6 +7,7 @@ import 'package:countdown_ring/countdown_ring.dart';
 import '../../../core/domain/exercise_order.dart';
 import '../../../core/domain/rep_target.dart';
 import '../../../shared/presentation/presentation_opening.dart';
+import '../../coach/presentation/today_plan_sheet.dart';
 import '../../session/presentation/start_workout.dart';
 import '../../session/session_starting.dart';
 import '../template_providers.dart';
@@ -43,6 +44,7 @@ class TemplateDetailScreen extends ConsumerWidget {
                 : _StartWorkoutAction(
                     templateId: templateId,
                     onStart: (starting) => startWorkout(context, starting),
+                    onPlan: (starting) => showTodayPlan(context, starting),
                   ),
             orElse: () => const SizedBox.shrink(),
           ),
@@ -114,30 +116,41 @@ class TemplateDetailScreen extends ConsumerWidget {
 }
 
 class _StartWorkoutAction extends ConsumerWidget {
-  const _StartWorkoutAction({required this.templateId, required this.onStart});
+  const _StartWorkoutAction({
+    required this.templateId,
+    required this.onStart,
+    required this.onPlan,
+  });
 
   final String templateId;
   final ValueChanged<SessionStartingHandle> onStart;
+  final ValueChanged<SessionStartingHandle> onPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final starting = ref.watch(sessionStartingProvider(templateId));
     return ListenableBuilder(
       listenable: starting,
-      builder: (context, _) => IconButton(
-        icon: starting.isPending
-            ? const SizedBox.square(
-                dimension: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  semanticsLabel: 'Starting workout',
-                ),
-              )
-            : const Icon(Icons.play_circle_fill),
-        tooltip: 'Start workout',
-        onPressed: starting.isPending || !starting.isCurrent
-            ? null
-            : () => onStart(starting),
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PlanWorkoutButton(starting: starting, onPlan: onPlan),
+          IconButton(
+            icon: starting.isPending
+                ? const SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Starting workout',
+                    ),
+                  )
+                : const Icon(Icons.play_circle_fill),
+            tooltip: 'Start workout',
+            onPressed: starting.isPending || !starting.isCurrent
+                ? null
+                : () => onStart(starting),
+          ),
+        ],
       ),
     );
   }

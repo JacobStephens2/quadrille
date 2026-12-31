@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../shared/presentation/presentation_opening.dart';
+import '../domain/session_plan.dart';
 import '../session_starting.dart';
 import 'primer_dialog.dart';
 
@@ -9,11 +10,12 @@ import 'primer_dialog.dart';
 /// start controls before the accepted operation returns its identifier.
 Future<void> startWorkout(
   BuildContext context,
-  SessionStartingHandle starting,
-) async {
+  SessionStartingHandle starting, {
+  List<SessionPlanEntry>? plan,
+}) async {
   final opening = PresentationOpening.capture(context);
   if (!opening.isCurrent) return;
-  final outcome = await starting.start();
+  final outcome = await starting.start(plan: plan);
   if (!context.mounted || !starting.isCurrent || !opening.isCurrent) return;
   switch (outcome.status) {
     case SessionStartingStatus.started:

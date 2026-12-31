@@ -101,6 +101,29 @@ class _TimerPersistence {
     },
   );
 
+  /// Points a timer that names [sessionExerciseId] at what follows instead.
+  Future<ActiveTimer?> retarget({
+    required Object generation,
+    required String sessionExerciseId,
+    required String? nextExerciseId,
+    required String? label,
+  }) => _writeTimer(
+    generation: generation,
+    write: () async {
+      final changed =
+          await (_db.update(_db.activeTimers)
+                ..where((t) => t.id.equals(_singleton))
+                ..where((t) => t.sessionExerciseId.equals(sessionExerciseId)))
+              .write(
+                ActiveTimersCompanion(
+                  sessionExerciseId: Value(nextExerciseId),
+                  label: Value(label),
+                ),
+              );
+      return changed > 0;
+    },
+  );
+
   Future<bool> clear({required Object generation}) async {
     if (!_isCurrent(generation)) return false;
     await (_db.delete(

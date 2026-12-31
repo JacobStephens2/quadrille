@@ -3,21 +3,27 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/domain/enums.dart';
+import '../../coach/domain/set_choice.dart';
+import '../../coach/presentation/set_choice_text.dart';
 import '../domain/reps_in_reserve.dart';
 import '../domain/session_grid.dart';
 import 'previous_session_reference.dart';
 import 'set_entry_controller.dart';
 
-/// Quick entry for one set, with current-session and historical weight defaults.
+/// Quick entry for one set, prefilled with the coach's first choice or, without
+/// one, with current-session and historical weight defaults.
 Future<void> showSetEntrySheet(
   BuildContext context, {
   required SessionGridRow row,
   required SetEntry set,
+  List<SetChoice> choices = const [],
 }) {
   final seed = SetEntrySeed.open(
     ProviderScope.containerOf(context, listen: false),
     row: row,
     set: set,
+    choices: choices,
   );
   return showModalBottomSheet<void>(
     context: context,
@@ -52,7 +58,7 @@ class _SetEntrySheetState extends ConsumerState<_SetEntrySheet> {
       setEntryProvider(_seed);
 
   SessionExercise get _exercise => widget.row.exercise;
-  bool get _unilateral => _exercise.isUnilateral && !widget.row.isDurationBased;
+  bool get _unilateral => _seed.recordsBothSides;
   bool get _showWeight => _exercise.loadKind.tracksWeight;
 
   @override
@@ -65,6 +71,23 @@ class _SetEntrySheetState extends ConsumerState<_SetEntrySheet> {
     _left = TextEditingController(text: draft.leftReps);
     _right = TextEditingController(text: draft.rightReps);
     _notes = TextEditingController(text: draft.notes);
+    if (_seed.choices.isNotEmpty) _fill(draft);
+  }
+
+  /// Shows [draft]'s numbers fully selected, so typing in the focused field
+  /// replaces a suggested number instead of adding digits to it.
+  void _fill(SetEntryDraft draft) {
+    for (final (controller, text) in [
+      (_weight, draft.weight),
+      (_repsOrSeconds, draft.reps),
+      (_left, draft.leftReps),
+      (_right, draft.rightReps),
+    ]) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+    }
   }
 
   @override
@@ -77,6 +100,11 @@ class _SetEntrySheetState extends ConsumerState<_SetEntrySheet> {
 
   void _edit(SetEntryDraft Function(SetEntryDraft) change) {
     ref.read(_entry.notifier).updateDraft(change(ref.read(_entry).draft));
+  }
+
+  void _choose(SetChoice choice) {
+    ref.read(_entry.notifier).choose(choice);
+    _fill(ref.read(_entry).draft);
   }
 
   @override
@@ -117,7 +145,26 @@ class _SetEntrySheetState extends ConsumerState<_SetEntrySheet> {
                       '${_exercise.displayName} · set ${widget.set.setNumber}',
                       style: theme.textTheme.titleMedium,
                     ),
-                    PreviousSessionReference(row: widget.row),
+                    PreviousSessionReference(
+                      row: widget.row,
+                      showProgress: !_seed.choices.any(
+                        (choice) => choice.easesIn,
+                      ),
+                    ),
+                    if (_seed.choices.isNotEmpty)
+                      _SetChoices(
+                        choices: _seed.choices,
+                        unit: widget.set.weightUnit,
+                        selected: _seed.choices
+                            .where(
+                              (choice) => draft.matchesChoice(
+                                choice,
+                                bothSides: _unilateral,
+                              ),
+                            )
+                            .firstOrNull,
+                        onChosen: canEdit ? _choose : null,
+                      ),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -351,8 +398,69 @@ class _SetEntrySheetState extends ConsumerState<_SetEntrySheet> {
       autofocus: autofocus,
       decoration: InputDecoration(labelText: label, errorText: errorText),
       onChanged: onChanged,
+      // Typing replaces a prefilled count instead of adding digits to it.
+      onTap: _seed.choices.isEmpty
+          ? null
+          : () => controller.selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: controller.text.length,
+            ),
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    );
+  }
+}
+
+/// The coach's choices. Tapping one only fills in the fields below.
+class _SetChoices extends StatelessWidget {
+  const _SetChoices({
+    required this.choices,
+    required this.unit,
+    required this.selected,
+    required this.onChosen,
+  });
+
+  final List<SetChoice> choices;
+  final WeightUnit unit;
+  final SetChoice? selected;
+  final ValueChanged<SetChoice>? onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Suggested', style: theme.textTheme.labelMedium),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final choice in choices)
+                ChoiceChip(
+                  label: Text(
+                    setChoiceLabel(choice, unit),
+                    semanticsLabel: setChoiceSpoken(choice, unit),
+                  ),
+                  selected: identical(choice, selected),
+                  onSelected: onChosen == null
+                      ? null
+                      : (_) => onChosen!(choice),
+                ),
+            ],
+          ),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              selected?.reason ?? 'Using your own numbers',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

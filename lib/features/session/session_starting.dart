@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
 import 'data/session_repository.dart';
+import 'domain/session_plan.dart';
 import 'session_providers.dart';
 
 enum SessionStartingStatus { started, failed, superseded }
@@ -56,7 +57,9 @@ class SessionStartingHandle extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<SessionStartingOutcome> start() {
+  /// Starts the full template, or only [plan]'s rows. A request made while one
+  /// is pending shares it, whatever its plan.
+  Future<SessionStartingOutcome> start({List<SessionPlanEntry>? plan}) {
     if (_pending case final pending?) return pending;
     if (!isCurrent) {
       return Future.value(const SessionStartingOutcome.superseded());
@@ -67,7 +70,7 @@ class SessionStartingHandle extends ChangeNotifier {
     _pending = completion.future;
     notifyListeners();
     unawaited(() async {
-      final result = await _run();
+      final result = await _run(plan);
       final outcome = isCurrent
           ? result
           : const SessionStartingOutcome.superseded();
@@ -78,12 +81,16 @@ class SessionStartingHandle extends ChangeNotifier {
     return completion.future;
   }
 
-  Future<SessionStartingOutcome> _run() async {
+  Future<SessionStartingOutcome> _run(
+    List<SessionPlanEntry>? plan,
+  ) async {
     try {
       // Submission accepts persistence into this exact repository. Retirement
       // after submission changes the outcome, never the transaction's target.
       if (!isCurrent) return const SessionStartingOutcome.superseded();
-      final id = await _repository.startFromTemplate(templateId);
+      final id = plan == null
+          ? await _repository.startFromTemplate(templateId)
+          : await _repository.startPlanned(templateId, plan);
       return SessionStartingOutcome.started(id);
     } catch (error) {
       return SessionStartingOutcome.failed(error);

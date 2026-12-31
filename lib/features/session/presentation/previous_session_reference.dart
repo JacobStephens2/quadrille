@@ -5,9 +5,17 @@ import '../domain/session_grid.dart';
 
 /// The same compact historical reference in the grid and the entry sheet.
 class PreviousSessionReference extends StatelessWidget {
-  const PreviousSessionReference({super.key, required this.row});
+  const PreviousSessionReference({
+    super.key,
+    required this.row,
+    this.showProgress = true,
+  });
 
   final SessionGridRow row;
+
+  /// False while the coach suggests an easier return after a break, which the
+  /// progress badge would contradict.
+  final bool showProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +42,7 @@ class PreviousSessionReference extends StatelessWidget {
             '(${formatWeight(barbellLoad.barWeight)} ${barbellLoad.unit.label} bar)',
             style: style,
           ),
-        if (row.isReadyToProgress)
+        if (showProgress && row.isReadyToProgress)
           const Chip(
             avatar: Icon(Icons.trending_up, size: 16),
             label: Text('Ready to progress (+weight)'),

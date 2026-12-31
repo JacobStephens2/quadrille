@@ -7,6 +7,27 @@ import 'previous_session_exercise.dart';
 
 const _kilogramsPerPound = 0.45359237;
 
+/// A recorded weight expressed in [to]. Machine settings carry no unit.
+double weightInUnit(
+  double weight, {
+  required WeightUnit from,
+  required WeightUnit to,
+  required LoadKind loadKind,
+}) {
+  if (from == to || loadKind == LoadKind.machineSetting) return weight;
+  final converted = from == WeightUnit.lb
+      ? weight * _kilogramsPerPound
+      : weight / _kilogramsPerPound;
+  return double.parse(converted.toStringAsFixed(2));
+}
+
+extension SessionExerciseMeasure on SessionExercise {
+  /// Whether its sets record seconds rather than reps.
+  bool get isDurationBased =>
+      loadKind == LoadKind.timeOnly ||
+      (durationMinSeconds != null && repMin == null);
+}
+
 /// One exercise row in a Session grid: the snapshot plus its ordered
 /// set entries, with an optional reference to the last completed exercise.
 @immutable
@@ -53,9 +74,7 @@ class SessionGridRow {
     );
   }
 
-  bool get isDurationBased =>
-      exercise.loadKind == LoadKind.timeOnly ||
-      (exercise.durationMinSeconds != null && exercise.repMin == null);
+  bool get isDurationBased => exercise.isDurationBased;
 
   /// Preserve entered seconds; otherwise carry forward the latest completed
   /// earlier hold, falling back to the planned duration.
@@ -95,14 +114,12 @@ class SessionGridRow {
         previousSets.lastOrNull;
     final weight = reference?.weight;
     if (weight == null || reference == null) return null;
-    if (reference.weightUnit == set.weightUnit ||
-        exercise.loadKind == LoadKind.machineSetting) {
-      return weight;
-    }
-    final converted = reference.weightUnit == WeightUnit.lb
-        ? weight * _kilogramsPerPound
-        : weight / _kilogramsPerPound;
-    return double.parse(converted.toStringAsFixed(2));
+    return weightInUnit(
+      weight,
+      from: reference.weightUnit,
+      to: set.weightUnit,
+      loadKind: exercise.loadKind,
+    );
   }
 
   /// Every planned working set from the historical snapshot must reach the
@@ -160,10 +177,42 @@ class SessionGridRow {
     return latest;
   }
 
+  /// Whether it can still be swapped or moved: no set of it is completed.
+  bool get canAdjust => sets.every((s) => s.status != SetStatus.completed);
+
+  /// Whether a set of it is still waiting to be done.
+  bool get hasPendingSets => sets.any((s) => s.status == SetStatus.pending);
+
   /// Sets logged (completed) out of the total rows present.
   int get completedCount => sets.where((s) => s.completedAt != null).length;
   int get totalCount => sets.length;
   bool get isDone => totalCount > 0 && completedCount == totalCount;
+}
+
+/// Exercises in order after moving one behind the next unfinished exercise, or
+/// null when nothing unfinished follows. Within a superset it moves behind its
+/// partner; past the superset it goes behind the whole next block, leaving its
+/// own superset.
+({List<SessionExercise> order, bool leavesSuperset})? postponedOrder(
+  List<SessionGridRow> rows,
+  String sessionExerciseId,
+) {
+  final from = rows.indexWhere((row) => row.exercise.id == sessionExerciseId);
+  if (from < 0) return null;
+  var to = rows.indexWhere((row) => row.hasPendingSets, from + 1);
+  if (to < 0) return null;
+  final group = rows[from].exercise.supersetGroup;
+  final nextGroup = rows[to].exercise.supersetGroup;
+  final leavesSuperset = group != null && nextGroup != group;
+  if (nextGroup != null && nextGroup != group) {
+    while (to + 1 < rows.length &&
+        rows[to + 1].exercise.supersetGroup == nextGroup) {
+      to++;
+    }
+  }
+  final order = [for (final row in rows) row.exercise];
+  order.insert(to, order.removeAt(from));
+  return (order: order, leavesSuperset: leavesSuperset);
 }
 
 /// The skipped Set count once a non-empty Session grid is fully resolved.
