@@ -28,6 +28,8 @@ All on the device, with no signal needed:
 - **Fit what's left.** Running late? Say how much longer you have during the workout, see
   what stays, and undo it if you change your mind. Sets you have done are never touched.
 - **Busy equipment.** Swap an exercise for this workout only, or do it after the next one.
+- **Log sharing.** Optional and off by default: share your workout log to help measure and
+  improve these suggestions, see exactly what is sent, and stop and delete it at any time.
 
 ## Architecture at a glance
 

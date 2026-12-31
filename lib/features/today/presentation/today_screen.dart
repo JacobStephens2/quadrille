@@ -10,6 +10,7 @@ import '../../session/presentation/session_notes.dart';
 import '../../session/presentation/start_workout.dart';
 import '../../session/session_providers.dart';
 import '../../session/session_starting.dart';
+import '../../sharing/presentation/log_sharing_ask_card.dart';
 import '../../templates/template_providers.dart';
 
 /// The launch screen — "today's sheet". Resume an active workout, or start one
@@ -151,6 +152,8 @@ class _StartView extends ConsumerWidget {
                       onStart: onStart,
                       onPlan: onPlan,
                     ),
+                  // Last, so its late arrival never moves a workout card.
+                  const LogSharingAskCard(),
                 ],
               ),
             ),

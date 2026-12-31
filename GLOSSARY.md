@@ -32,6 +32,19 @@ profile. One action retains its owner throughout and becomes obsolete when
 its ownership generation changes. Device settings, credentials, and Rest
 timers are excluded from the payload.
 
+## Log sharing
+
+Someone's own choice to let Quadrille use a copy of their workout log to measure
+and improve the coach's suggestions. The server's record for a verified account
+is the only consent; the app keeps none. The log is made from eligible Set
+entries and planned exercises in finished workouts, with names outside the
+starter catalog numbered and without notes, pain, partial reps, dates or ids.
+It is sent when someone agrees, and afterwards, once any Account sync has
+finished, only if the server has just said that this account shares. A device
+that knows fewer workouts than are shared never replaces them. One action keeps
+its owner like Account sync does, and a start or stop makes earlier work
+obsolete. Stopping deletes the shared copy. It is separate from Account sync.
+
 ## Workout rows
 
 The Local profile records for Exercises, workout templates, workout sessions,

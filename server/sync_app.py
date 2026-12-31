@@ -26,6 +26,7 @@ from auth import router as auth_router
 from db import init_db as init_account_db
 from push import router as push_router
 from push_endpoint import deliver_stored_subscription, require_accepted_push_endpoint
+from shared_logs import router as shared_logs_router
 from sync_user import router as sync_user_router
 
 DB_URL = os.environ["QUADRILLE_SYNC_DB"]
@@ -80,6 +81,7 @@ init_account_db()  # users / sessions / per-user sync tables
 app.include_router(auth_router)
 app.include_router(sync_user_router)
 app.include_router(push_router)
+app.include_router(shared_logs_router)
 
 
 @app.get("/v1/version")

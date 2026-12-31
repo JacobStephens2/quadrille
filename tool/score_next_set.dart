@@ -5,13 +5,14 @@
 //       [--no-habits] [--timing]
 //
 // Input: one person per line, {"person", "days": [{"date", "exercises":
-// [{"name", "sets": [{"w", "r", "warmup"}]}]}]}.
+// [{"name", "sets": [{"w", "r", "warmup"}],
+// "repMin"?, "repMax"?, "assisted"?}]}]}.
 // Output: one set per line, {"person", "date", "exercise", "set", "s":
 // [[weight, reps], ...]}, best first, weight 0 meaning none.
 //
 // Each suggestion is asked for exactly as the app would, from the person's
-// earlier days and the sets already done that day. No rep range is passed, as
-// logs do not record one, so this measures the forecast and not the
+// earlier days and the sets already done that day. A rep range is passed when
+// the log records one; without it this measures the forecast alone and not the
 // progression rules.
 import 'dart:convert';
 import 'dart:io';
@@ -59,6 +60,9 @@ Future<void> main(List<String> arguments) async {
             history: history,
             today: sets.sublist(0, i),
             date: date,
+            repMin: exercise['repMin'] as int?,
+            repMax: exercise['repMax'] as int?,
+            assisted: exercise['assisted'] == true,
           );
           final watch = Stopwatch()..start();
           final suggestions = suggestNextSet(query, habits: habits);

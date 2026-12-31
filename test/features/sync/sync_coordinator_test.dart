@@ -184,6 +184,10 @@ void main() {
               if (request.url.path.startsWith('/auth/')) {
                 return authRequest(request);
               }
+              // Settings asks about log sharing; answer as an older server.
+              if (request.url.path.endsWith('/research/log')) {
+                return http.Response('{}', 404);
+              }
               requests.add(request);
               return syncRequest(request);
             }),

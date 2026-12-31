@@ -61,7 +61,7 @@ def merge_payloads(existing: dict | None, incoming: dict) -> dict:
     return {"format": "quadrille.backup", "version": 2, "tables": merged}
 
 
-def _require_verified(user: dict) -> None:
+def require_verified(user: dict) -> None:
     if not user["email_verified"]:
         raise HTTPException(
             status_code=403, detail="Verify your email to enable cloud sync"
@@ -85,7 +85,7 @@ def get_sync(
     user: dict = Depends(current_user),
     expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
-    _require_verified(user)
+    require_verified(user)
     require_expected_account(user, expected_account)
     with db_cursor(dict_rows=True) as cur:
         cur.execute(
@@ -109,7 +109,7 @@ def put_sync(
     user: dict = Depends(current_user_mutating),
     expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
-    _require_verified(user)
+    require_verified(user)
     require_expected_account(user, expected_account)
     with db_cursor(commit=True, dict_rows=True) as cur:
         cur.execute(
@@ -147,15 +147,21 @@ def export_account(user: dict = Depends(current_user)) -> dict:
             (user["user_id"],),
         )
         row = cur.fetchone()
+        cur.execute(
+            "SELECT log FROM shared_workout_logs WHERE user_id = %s",
+            (user["user_id"],),
+        )
+        shared = cur.fetchone()
     return {
         "email": user["email"],
         "payload": row["payload"] if row else None,
+        "sharedLog": shared["log"] if shared else None,
     }
 
 
 @router.delete("/account")
 def delete_account(user: dict = Depends(current_user_mutating)) -> dict:
-    # Cascades to sessions, tokens, sync state, push subscriptions.
+    # Cascades to sessions, tokens, sync state, push subscriptions, shared log.
     with db_cursor(commit=True) as cur:
         cur.execute("DELETE FROM users WHERE id = %s", (user["user_id"],))
     return {"ok": True}

@@ -7,6 +7,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../features/auth/auth_controller.dart';
 import '../features/settings/settings_providers.dart';
+import '../features/sharing/log_sharing_coordinator.dart';
 import '../features/sync/sync_coordinator.dart';
 import '../features/timer/timer_providers.dart';
 import 'router.dart';
@@ -54,6 +55,8 @@ class _QuadrilleAppState extends ConsumerState<QuadrilleApp> {
       final isReady = next.value?.canSync ?? false;
       if (isReady && !wasReady) {
         ref.read(syncCoordinatorProvider).pullOnLaunch();
+        // Waits for that pull, so the shared log is never a partial history.
+        ref.read(logSharingCoordinatorProvider).refreshOnLaunch();
       }
     });
 
