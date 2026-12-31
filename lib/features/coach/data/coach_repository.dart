@@ -23,6 +23,9 @@ class SwapOption {
     required this.loadKind,
     required this.isUnilateral,
     this.uses45LbBarbell,
+    this.repMin,
+    this.repMax,
+    this.restSeconds,
     this.holdMinSeconds,
     this.holdMaxSeconds,
     this.lastDone,
@@ -33,6 +36,13 @@ class SwapOption {
   final LoadKind loadKind;
   final bool isUnilateral;
   final bool? uses45LbBarbell;
+
+  /// Its rep target when it was last recorded in reps.
+  final int? repMin;
+  final int? repMax;
+
+  /// Its planned rest when it was last done outside a superset.
+  final int? restSeconds;
 
   /// Its timed target when it was last recorded in seconds.
   final int? holdMinSeconds;
@@ -192,6 +202,11 @@ class CoachRepository {
       loadKind: exercise?.loadKind ?? candidate.loadKind,
       isUnilateral: exercise?.isUnilateral ?? candidate.isUnilateral,
       uses45LbBarbell: exercise?.uses45LbBarbell,
+      repMin: timed ? null : exercise?.repMin,
+      repMax: timed ? null : exercise?.repMax,
+      restSeconds: exercise?.supersetGroup == null
+          ? exercise?.plannedRestSeconds
+          : null,
       holdMinSeconds: timed ? exercise?.durationMinSeconds : null,
       holdMaxSeconds: timed ? exercise?.durationMaxSeconds : null,
       lastDone: last?.workout.startedAt,

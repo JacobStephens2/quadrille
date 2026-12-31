@@ -124,6 +124,35 @@ void main() {
       expect(await f.templates.watchExercises(f.templateId).first, template);
     });
 
+    test('brings the replacement\'s own rep target and rest', () async {
+      await f.seedTemplate([
+        row('Bench', '1'),
+        row('Row', '2A'),
+        row('Curl', '2B'),
+      ]);
+      final id = await f.sessions.startFromTemplate(f.templateId);
+      final before = await grid(id);
+      for (final target in before.take(2)) {
+        await f.sessions.swapExercise(
+          target.exercise.id,
+          displayName: 'Push-Up ${target.exercise.orderLabel}',
+          loadKind: LoadKind.bodyweight,
+          isUnilateral: false,
+          repMin: 12,
+          repMax: 20,
+          restSeconds: 45,
+        );
+      }
+      final [alone, paired, _] = await grid(id);
+      expect((alone.exercise.repMin, alone.exercise.repMax), (12, 20));
+      expect(alone.exercise.plannedRestSeconds, 45);
+      expect((paired.exercise.repMin, paired.exercise.repMax), (12, 20));
+      expect(
+        paired.exercise.plannedRestSeconds,
+        before[1].exercise.plannedRestSeconds,
+      );
+    });
+
     test('drops a target the replacement cannot measure', () async {
       await f.seedTemplate([
         row('Plank', '1', target: RepTarget.duration(30, 60)),

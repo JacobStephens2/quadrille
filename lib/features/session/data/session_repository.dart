@@ -284,8 +284,9 @@ class SessionRepository {
     return row.canAdjust ? (exercise: exercise, rows: rows) : null;
   }
 
-  /// Replaces an unstarted exercise in this session's snapshot only. Its sets,
-  /// rest and place stay. It stops referring to the template row, so the
+  /// Replaces an unstarted exercise in this session's snapshot only. Its sets
+  /// and place stay, and so do its rep target and rest unless the replacement
+  /// brings its own; a superset always keeps its rests. It stops referring to the template row, so the
   /// replacement's numbers never appear as that row's history and the planned
   /// exercise counts as missed. Returns false when it can no longer be swapped.
   Future<bool> swapExercise(
@@ -294,6 +295,9 @@ class SessionRepository {
     required LoadKind loadKind,
     required bool isUnilateral,
     bool? uses45LbBarbell,
+    int? repMin,
+    int? repMax,
+    int? restSeconds,
     int? holdMinSeconds,
     int? holdMaxSeconds,
   }) => _db.transaction(() async {
@@ -303,7 +307,8 @@ class SessionRepository {
     final exercise = target.exercise;
     final timed = loadKind == LoadKind.timeOnly || holdMinSeconds != null;
     // A target measured the other way has no meaning for the replacement.
-    final keepsReps = !timed && !exercise.isDurationBased;
+    final bringsReps = !timed && (repMin != null || repMax != null);
+    final keepsReps = !timed && !exercise.isDurationBased && !bringsReps;
     final keepsHold =
         timed &&
         exercise.isDurationBased &&
@@ -318,8 +323,15 @@ class SessionRepository {
         isUnilateral: Value(isUnilateral),
         uses45LbBarbell: Value(uses45LbBarbell),
         plannedNotes: const Value(null),
-        repMin: keepsReps ? const Value.absent() : const Value(null),
-        repMax: keepsReps ? const Value.absent() : const Value(null),
+        repMin: keepsReps
+            ? const Value.absent()
+            : Value(bringsReps ? repMin : null),
+        repMax: keepsReps
+            ? const Value.absent()
+            : Value(bringsReps ? repMax : null),
+        plannedRestSeconds: restSeconds == null || exercise.supersetGroup != null
+            ? const Value.absent()
+            : Value(restSeconds),
         durationMinSeconds: keepsHold
             ? const Value.absent()
             : Value(holdMinSeconds),
