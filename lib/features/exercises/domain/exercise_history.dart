@@ -1,11 +1,17 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/database/database.dart';
+import '../../../core/domain/enums.dart';
+
+/// Records use one scale. The original set keeps its measured value and unit.
+double? weightInPounds(SetEntry set) => set.weightUnit == WeightUnit.kg
+    ? (set.weight == null ? null : set.weight! / 0.45359237)
+    : set.weight;
 
 /// Estimated one-rep max from a logged set (Epley: w·(1 + reps/30)).
 /// Null unless the set has both a weight and reps.
 double? estimatedOneRepMax(SetEntry set) {
-  final w = set.weight;
+  final w = weightInPounds(set);
   final reps = set.reps;
   if (w == null || reps == null || reps <= 0) return null;
   return w * (1 + reps / 30.0);

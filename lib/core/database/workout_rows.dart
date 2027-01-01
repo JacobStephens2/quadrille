@@ -65,13 +65,26 @@ class WorkoutRows {
   };
 
   /// Applies Workout row merge and completes after its transaction commits.
-  Future<void> merge(Map<String, dynamic> payload) async {
+  /// Only a three-way comparison or explicit owner choice may override the
+  /// timestamp check. A guest restore must carry its sync pause into adoption.
+  Future<void> merge(
+    Map<String, dynamic> payload, {
+    bool resolved = false,
+    bool pauseSync = false,
+  }) async {
     final tables = PayloadTables(
       (payload['tables'] as Map?)?.cast<String, dynamic>() ?? const {},
     );
     await _db.transaction(() async {
       for (final table in _tables) {
-        await table.merge(_db, tables);
+        await table.merge(_db, tables, resolved);
+      }
+      if (pauseSync) {
+        await _db
+            .into(_db.syncCheckpoints)
+            .insertOnConflictUpdate(
+              const SyncCheckpointsCompanion(id: Value(1), paused: Value(true)),
+            );
       }
     });
   }
@@ -212,7 +225,7 @@ abstract class _WorkoutTable {
   final String key;
 
   Future<List<Map<String, dynamic>>> read(QuadrilleDatabase db);
-  Future<void> merge(QuadrilleDatabase db, PayloadTables tables);
+  Future<void> merge(QuadrilleDatabase db, PayloadTables tables, bool resolved);
   void insertReplacement(Batch batch, PayloadTables tables);
   Future<void> clear(QuadrilleDatabase db);
 }
@@ -248,7 +261,11 @@ class _DriftWorkoutTable<T extends Table, D extends DataClass>
   }
 
   @override
-  Future<void> merge(QuadrilleDatabase db, PayloadTables tables) async {
+  Future<void> merge(
+    QuadrilleDatabase db,
+    PayloadTables tables,
+    bool resolved,
+  ) async {
     final incoming = tables.rows(key);
     if (incoming.isEmpty) return;
 
@@ -261,7 +278,8 @@ class _DriftWorkoutTable<T extends Table, D extends DataClass>
         final id = incomingRow['id'] as String?;
         if (id == null) continue;
         final local = localRows[id];
-        if (local != null &&
+        if (!resolved &&
+            local != null &&
             _rowTimestamp(incomingRow) < _rowTimestamp(local)) {
           continue;
         }

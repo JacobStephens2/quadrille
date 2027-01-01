@@ -480,7 +480,9 @@ void main() {
       final workoutRows = WorkoutRows(db);
       final payload = await workoutRows.exportSyncPayload();
       final rows = payload['tables'] as Map<String, dynamic>;
-      final stamp = DateTime(2027).millisecondsSinceEpoch;
+      final stamp = DateTime.now()
+          .add(const Duration(seconds: 1))
+          .millisecondsSinceEpoch;
       for (final row in rows['sessionExercises'] as List<dynamic>) {
         final exercise = row as Map<String, dynamic>;
         exercise['displayName'] = 'Synced';

@@ -11,7 +11,10 @@ import '../../auth/auth_controller.dart';
 import '../../auth/data/auth_api.dart';
 import '../../backup/backup_transfer.dart';
 import '../../sync/sync_coordinator.dart';
+import '../../sync/sync_journal.dart';
 import '../settings_providers.dart';
+import 'api_tokens_screen.dart';
+import 'sync_status.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -73,7 +76,9 @@ class SettingsScreen extends ConsumerWidget {
             const _SectionHeader('During a workout'),
             SwitchListTile(
               title: const Text('Keep screen awake'),
-              subtitle: const Text('Prevent the screen from sleeping mid-session'),
+              subtitle: const Text(
+                'Prevent the screen from sleeping mid-session',
+              ),
               value: s.keepScreenAwake,
               onChanged: (v) => repo.update(keepScreenAwake: v),
             ),
@@ -92,9 +97,11 @@ class SettingsScreen extends ConsumerWidget {
                       ? 'Download a JSON backup of all your data'
                       : 'Copy a JSON backup of all your data to the clipboard',
                 ),
-                onTap: transfer.isPending ? null : () => ref
-                    .read(backupTransferProvider)
-                    .export(_presentation(context)),
+                onTap: transfer.isPending
+                    ? null
+                    : () => ref
+                          .read(backupTransferProvider)
+                          .export(_presentation(context)),
               ),
             ),
             ListenableBuilder(
@@ -102,10 +109,14 @@ class SettingsScreen extends ConsumerWidget {
               builder: (_, _) => ListTile(
                 leading: const Icon(Icons.upload_outlined),
                 title: const Text('Import backup'),
-                subtitle: const Text('Restore from a backup (replaces all data)'),
-                onTap: transfer.isPending ? null : () => ref
-                    .read(backupTransferProvider)
-                    .restore(_presentation(context)),
+                subtitle: const Text(
+                  'Restore from a backup (replaces all data)',
+                ),
+                onTap: transfer.isPending
+                    ? null
+                    : () => ref
+                          .read(backupTransferProvider)
+                          .restore(_presentation(context)),
               ),
             ),
             const Divider(),
@@ -124,8 +135,9 @@ class SettingsScreen extends ConsumerWidget {
     isAvailable: () => context.mounted,
     paste: () => _pasteDialog(context),
     confirmReplacement: () => _confirmReplace(context),
-    feedback: (message) => ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message))),
+    feedback: (message) => ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message))),
   );
 
   Future<String?> _pasteDialog(BuildContext context) {
@@ -224,6 +236,7 @@ class _AccountSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final auth = ref.watch(authControllerProvider);
+    final checkpoint = ref.watch(checkpointProvider).asData?.value;
     return auth.when(
       loading: () => const Padding(
         padding: EdgeInsets.all(16),
@@ -244,13 +257,18 @@ class _AccountSection extends ConsumerWidget {
         return Column(
           children: [
             ListTile(
-              leading: Icon(Icons.account_circle, color: theme.colorScheme.primary),
+              leading: Icon(
+                Icons.account_circle,
+                color: theme.colorScheme.primary,
+              ),
               title: Text(user.email),
               subtitle: Text(
                 state.isVerified
-                    ? (settings.lastSyncAt == null
-                        ? 'Cloud sync ready'
-                        : 'Last synced ${DateFormat('MMM d, h:mm a').format(settings.lastSyncAt!.toLocal())}')
+                    ? checkpoint?.paused == true
+                          ? 'Sync paused'
+                          : (settings.lastSyncAt == null
+                                ? 'Cloud sync ready'
+                                : 'Last synced ${DateFormat('MMM d, h:mm a').format(settings.lastSyncAt!.toLocal())}')
                     : 'Email not verified',
               ),
               trailing: TextButton(
@@ -262,35 +280,59 @@ class _AccountSection extends ConsumerWidget {
             if (!state.isVerified)
               _VerifyNotice()
             else ...[
-              SwitchListTile(
-                title: const Text('Auto-sync'),
-                subtitle: const Text('Upload after a workout, pull on launch'),
-                value: settings.autoSync,
-                onChanged: (v) =>
-                    ref.read(settingsRepositoryProvider).update(autoSync: v),
+              ListTile(
+                leading: const Icon(Icons.key),
+                title: const Text('API tokens'),
+                subtitle: const Text('Manage agents and workout access'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  final owner = ref.read(authSyncContextProvider);
+                  if (owner == null || owner.accountId != user.id) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ApiTokensScreen(owner: owner),
+                    ),
+                  );
+                },
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _sync(context, ref, upload: true),
-                        icon: const Icon(Icons.cloud_upload_outlined),
-                        label: const Text('Upload'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _sync(context, ref, upload: false),
-                        icon: const Icon(Icons.cloud_download_outlined),
-                        label: const Text('Download'),
-                      ),
-                    ),
-                  ],
+              if (checkpoint != null)
+                SyncStatus(key: ValueKey(user.id), point: checkpoint),
+              if (checkpoint?.paused != true) ...[
+                SwitchListTile(
+                  title: const Text('Auto-sync'),
+                  subtitle: const Text(
+                    'Save changes as you train and check for updates while open',
+                  ),
+                  value: settings.autoSync,
+                  onChanged: (v) =>
+                      ref.read(settingsRepositoryProvider).update(autoSync: v),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _sync(context, ref, upload: true),
+                          icon: const Icon(Icons.cloud_upload_outlined),
+                          label: const Text('Upload'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _sync(context, ref, upload: false),
+                          icon: const Icon(Icons.cloud_download_outlined),
+                          label: const Text('Download'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ],
         );
@@ -298,19 +340,28 @@ class _AccountSection extends ConsumerWidget {
     );
   }
 
-  Future<void> _sync(BuildContext context, WidgetRef ref,
-      {required bool upload}) async {
+  Future<void> _sync(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool upload,
+  }) async {
     final messenger = ScaffoldMessenger.of(context);
     final coordinator = ref.read(syncCoordinatorProvider);
     try {
       if (upload) {
         await coordinator.uploadNow();
-        messenger.showSnackBar(const SnackBar(content: Text('Uploaded to cloud')));
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Uploaded to cloud')),
+        );
       } else {
         final had = await coordinator.downloadNow();
-        messenger.showSnackBar(SnackBar(
-          content: Text(had ? 'Synced from cloud' : 'The cloud has no data yet'),
-        ));
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              had ? 'Synced from cloud' : 'The cloud has no data yet',
+            ),
+          ),
+        );
       }
     } on SyncSuperseded {
       // The invoking account/profile is gone; it has no current feedback.
@@ -333,8 +384,10 @@ class _VerifyNotice extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Verify your email to enable cloud sync. '
-                  'Check your inbox for the link.'),
+              const Text(
+                'Verify your email to enable cloud sync. '
+                'Check your inbox for the link.',
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -345,7 +398,9 @@ class _VerifyNotice extends ConsumerWidget {
                           .read(authControllerProvider.notifier)
                           .resendVerification();
                       messenger.showSnackBar(
-                        const SnackBar(content: Text('Verification email sent')),
+                        const SnackBar(
+                          content: Text('Verification email sent'),
+                        ),
                       );
                     },
                     child: const Text('Resend email'),
@@ -377,8 +432,9 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Text(
         title,
-        style: theme.textTheme.labelLarge
-            ?.copyWith(color: theme.colorScheme.primary),
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.primary,
+        ),
       ),
     );
   }

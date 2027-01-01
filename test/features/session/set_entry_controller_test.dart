@@ -9,6 +9,25 @@ import 'package:quadrille/features/session/session_providers.dart';
 import 'set_entry_fixture.dart';
 
 void main() {
+  testWidgets('an open set cannot change a workout finished during sync', (
+    tester,
+  ) async {
+    final f = await EntryFixture.create(tester, timed: false);
+    final provider = setEntryProvider(f.seed());
+    final subscription = f.container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await tester.runAsync(
+      () => f.sessions.completeSession(f.row.exercise.sessionId),
+    );
+    await f.finish(tester, f.container.read(provider.notifier).log());
+    expect((await f.saved(tester)).status, SetStatus.pending);
+    expect(
+      f.container.read(provider).saveError,
+      contains('no longer available'),
+    );
+    expect(f.notifications.bodies, isEmpty);
+  });
+
   testWidgets(
     'pending alert submission retains one save and async failure is retryable',
     (tester) async {

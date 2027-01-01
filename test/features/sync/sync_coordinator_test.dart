@@ -27,6 +27,10 @@ import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
 import 'package:quadrille/features/settings/presentation/settings_screen.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
+import 'package:quadrille/features/sync/foreground_sync.dart';
+import 'package:quadrille/features/settings/settings_providers.dart';
+import 'package:quadrille/features/sync/sync_journal.dart';
+import 'package:quadrille/features/backup/data/backup_service.dart';
 
 import '../timer/voice_audio_fixture.dart';
 
@@ -856,4 +860,213 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Verify your email'), findsOneWidget);
   });
+
+  test(
+    'foreground retries offline writes, checks revision and stops after restore',
+    () async {
+      final database = db('a');
+      await SettingsRepository(database).update(autoSync: true);
+      final exercise = ExerciseRepository(database);
+      await exercise.create(name: 'Phone lift');
+      syncRequest = (_) async => throw StateError('offline');
+      await sync.foreground(inspect: true, poll: true);
+      expect((await SyncJournal(database).read()).pending, isTrue);
+      syncRequest = (request) async {
+        expect(request.headers['X-Quadrille-Expected-Account'], 'a');
+        final body = jsonDecode(request.body);
+        expect(body['basedOn'], 0);
+        return response({'payload': body['payload'], 'revision': 1});
+      };
+      await sync.foreground(poll: true);
+      expect((await SyncJournal(database).read()).pending, isFalse);
+      final cloud = await WorkoutRows(database).exportSyncPayload();
+      cloud['tables']['exercises'].single['name'] = 'Agent lift';
+      syncRequest = (request) async {
+        expect(request.url.queryParameters['since'], '1');
+        return response({'exists': true, 'revision': 2, 'payload': cloud});
+      };
+      await sync.foreground(poll: true);
+      expect((await exercise.watchAll().first).single.name, 'Agent lift');
+      await sync.foreground(inspect: true);
+      expect(requests.map((r) => r.method), ['PUT', 'PUT', 'GET']);
+      final service = BackupService(database);
+      await service.importJson(await service.exportJson(now: DateTime.now()));
+      await sync.foreground(poll: true, inspect: true);
+      await sync.onSignIn();
+      await sync.pushAfterFinish();
+      expect(requests, hasLength(3));
+      syncRequest = (_) async =>
+          response({'exists': true, 'revision': 2, 'payload': cloud});
+      await sync.mergeRestored();
+      expect((await SyncJournal(database).read()).paused, isFalse);
+      expect(requests, hasLength(4));
+    },
+  );
+
+  test(
+    'a stale phone retries unrelated edits and preserves a disputed row',
+    () async {
+      final repo = ExerciseRepository(db('a'));
+      final id = await repo.create(name: 'Old');
+      final cloud = await WorkoutRows(db('a')).exportSyncPayload();
+      await SyncJournal(
+        db('a'),
+      ).receive(await SyncJournal(db('a')).read(), 1, cloud);
+      cloud['tables']['exercises'].single['name'] = 'Agent edit';
+      await repo.update(id, name: 'Phone edit');
+      await repo.create(name: 'Unrelated');
+      syncRequest = (request) async {
+        if (requests.length == 1) {
+          return http.Response('{"detail":"Cloud revision changed"}', 409);
+        }
+        if (request.method == 'GET') {
+          return response({'exists': true, 'revision': 2, 'payload': cloud});
+        }
+        final body = jsonDecode(request.body);
+        expect(body['basedOn'], 2);
+        final extra = body['payload']['tables']['exercises'] as List;
+        expect(extra.single['name'], 'Unrelated');
+        final merged = jsonDecode(jsonEncode(cloud));
+        merged['tables']['exercises'].addAll(extra);
+        return response({'revision': 3, 'payload': merged});
+      };
+      expect(await sync.uploadNow(), 3);
+      expect(requests.map((r) => r.method), ['PUT', 'GET', 'PUT']);
+      final conflict = conflictsOf(await SyncJournal(db('a')).read()).single;
+      expect(conflict['device']['name'], 'Phone edit');
+      expect(conflict['cloud']['name'], 'Agent edit');
+      await sync.resolve(conflict, useDevice: false);
+      expect((await repo.getById(id))!.name, 'Agent edit');
+    },
+  );
+
+  testWidgets(
+    'verified owner creates, dismisses and revokes a read-only token',
+    (tester) async {
+      syncRequest = (request) async {
+        expect(request.headers['X-Quadrille-Expected-Account'], 'a');
+        expect(request.headers['Authorization'], 'Bearer token-a');
+        if (request.method == 'POST') {
+          expect(jsonDecode(request.body), {
+            'name': 'Coach',
+            'access': 'read',
+            'days': 90,
+          });
+          return http.Response(
+            jsonEncode({
+              'secret': 'test-one-time-secret',
+              'token': {
+                'id': 'id',
+                'name': 'Coach',
+                'access': 'read',
+                'createdAt': '2027-01-01T00:00:00Z',
+                'expiresAt': '2027-04-01T00:00:00Z',
+                'lastUsedAt': null,
+              },
+            }),
+            201,
+          );
+        }
+        if (request.method == 'DELETE') {
+          expect(request.url.path, '/account/api-tokens/id');
+          return response({'ok': true});
+        }
+        return response({'tokens': []});
+      };
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      );
+      await tester.runAsync(() async => pumpEventQueue());
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.scrollUntilVisible(find.text('API tokens'), 200);
+      await tap(find.text('API tokens'));
+      await tap(find.text('Install the Quadrille skill'));
+      expect(
+        find.text('npx skills add JacobStephens2/quadrille --skill quadrille'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('QUADRILLE_API_TOKEN'), findsOneWidget);
+      await tap(find.text('Install the Quadrille skill'));
+      await tester.enterText(find.byType(TextField), 'Coach');
+      await tap(find.text('Create token'));
+      expect(find.text('test-one-time-secret'), findsOneWidget);
+      await tap(find.text('Done'));
+      expect(find.text('test-one-time-secret'), findsNothing);
+      await tap(find.byTooltip('Revoke'));
+      await tap(find.text('Revoke'));
+      expect(requests.map((r) => r.method), ['GET', 'POST', 'DELETE']);
+      expect(find.text('Coach'), findsNothing);
+    },
+  );
+  testWidgets(
+    'open app debounces writes, polls revisions and suspends when hidden',
+    (tester) async {
+      final database = db('a');
+      await tester.runAsync(() async {
+        await SettingsRepository(database).update(autoSync: true);
+      });
+      syncRequest = (request) async {
+        if (request.method == 'PUT') {
+          return response({
+            'revision': 1,
+            'payload': jsonDecode(request.body)['payload'],
+          });
+        }
+        return response({'exists': false});
+      };
+      // Resolve Drift's initial settings stream before starting the timer in
+      // the binding's fake clock, outside the real database I/O zone.
+      final settings = container.listen(settingsProvider, (_, _) {});
+      addTearDown(settings.close);
+      await tester.pump();
+      await tester.runAsync(() async => pumpEventQueue());
+      await tester.pump();
+      expect(container.read(settingsProvider).value?.autoSync, isTrue);
+      final watch = container.listen(foregroundSyncProvider, (_, _) {});
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.runAsync(() async => pumpEventQueue(times: 100));
+        await tester.pump();
+      }
+
+      await settle();
+      expect(requests.map((r) => r.method), ['GET']);
+      await tester.runAsync(() async {
+        await ExerciseRepository(database).create(name: 'Editing');
+        await ExerciseRepository(database).create(name: 'Second');
+      });
+      await settle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(requests, hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      await settle();
+      expect(requests.map((r) => r.method), ['GET', 'PUT']);
+      await tester.pump(const Duration(seconds: 13));
+      await settle();
+      expect(requests.last.url.queryParameters['since'], '1');
+      final count = requests.length;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(seconds: 30));
+      await settle();
+      expect(requests, hasLength(count));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle();
+      expect(requests.length, greaterThan(count));
+      watch.close();
+      container.invalidate(foregroundSyncProvider);
+      await tester.pump(const Duration(milliseconds: 1));
+    },
+  );
 }

@@ -171,6 +171,7 @@ class EntryRepository extends SessionRepository {
   @override
   Future<void> saveSet(
     String setEntryId, {
+    String? activeSessionId,
     double? weight,
     int? reps,
     int? leftReps,
@@ -185,6 +186,7 @@ class EntryRepository extends SessionRepository {
     if (failure != null) throw failure!;
     await super.saveSet(
       setEntryId,
+      activeSessionId: activeSessionId,
       weight: weight,
       reps: reps,
       leftReps: leftReps,

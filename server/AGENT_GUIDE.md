@@ -3,6 +3,17 @@
 The base URL is `https://quadrille.app/api/workouts/v1`.
 [OpenAPI schema](https://quadrille.app/api/workouts/v1/openapi.json) · [Plain text guide](https://quadrille.app/api/workouts/v1/guide)
 
+## Optional agent skill
+
+Install the [Quadrille skill](https://github.com/JacobStephens2/quadrille/tree/master/skills/quadrille)
+with an Agent Skills compatible client. The skill includes a Python helper
+that reads the token from the environment. The HTTP examples below also work
+without the skill.
+
+```sh
+npx skills add JacobStephens2/quadrille --skill quadrille
+```
+
 ## Account setup
 
 A verified owner creates one named token per agent in **Settings → API tokens**.

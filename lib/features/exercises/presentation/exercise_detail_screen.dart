@@ -185,7 +185,7 @@ class _SessionRow extends StatelessWidget {
         final w = s.weight! == s.weight!.roundToDouble()
             ? s.weight!.toInt().toString()
             : s.weight!.toString();
-        return '$w × $reps';
+        return s.weightUnit == WeightUnit.kg ? '$w kg × $reps' : '$w × $reps';
       }
       return reps;
     }

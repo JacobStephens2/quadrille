@@ -1,0 +1,4 @@
+interface:
+  display_name: "Quadrille"
+  short_description: "Log workouts and review progress in Quadrille"
+  default_prompt: "Use $quadrille to check my current workout and tell me which set is next."

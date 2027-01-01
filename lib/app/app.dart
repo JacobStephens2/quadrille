@@ -5,9 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../features/auth/auth_controller.dart';
 import '../features/settings/settings_providers.dart';
-import '../features/sync/sync_coordinator.dart';
+import '../features/sync/foreground_sync.dart';
 import '../features/timer/timer_providers.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -47,15 +46,7 @@ class _QuadrilleAppState extends ConsumerState<QuadrilleApp> {
       WakelockPlus.toggle(enable: keepAwake);
     });
 
-    // Auto-pull once the account session resolves to sync-capable (covers both
-    // launch-restore and fresh sign-in). Merge is safe, so this never clobbers.
-    ref.listen(authControllerProvider, (prev, next) {
-      final wasReady = prev?.value?.canSync ?? false;
-      final isReady = next.value?.canSync ?? false;
-      if (isReady && !wasReady) {
-        ref.read(syncCoordinatorProvider).pullOnLaunch();
-      }
-    });
+    ref.watch(foregroundSyncProvider);
 
     return MaterialApp.router(
       title: 'Quadrille',

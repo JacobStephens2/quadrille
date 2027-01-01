@@ -79,7 +79,7 @@ final _setLoggingOwnerProvider = Provider<_SetLoggingOwner>((ref) {
   return _SetLoggingOwner(ref, ref.watch(localProfileGenerationProvider));
 });
 
-enum SetLoggingResult { saved, superseded }
+enum SetLoggingResult { saved, superseded, unavailable }
 
 /// One opening's fixed target and Local profile. Presentation disposal does not
 /// cancel accepted work; only ownership changes prevent later stages.
@@ -125,6 +125,7 @@ class SetLoggingHandle implements Listenable {
       if (!isCurrent) return SetLoggingResult.superseded;
       await _owner.repository.saveSet(
         _set.id,
+        activeSessionId: _sessionId,
         weight: weight,
         reps: reps,
         leftReps: leftReps,
@@ -155,6 +156,8 @@ class SetLoggingHandle implements Listenable {
       }
       if (!isCurrent) return SetLoggingResult.superseded;
       return SetLoggingResult.saved;
+    } on SetUnavailable {
+      return SetLoggingResult.unavailable;
     } catch (_) {
       if (!isCurrent) return SetLoggingResult.superseded;
       rethrow;

@@ -41,7 +41,7 @@ void main() {
       ),
     );
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.read<int>('user_version'), 9);
+    expect(version.read<int>('user_version'), 10);
     final columns =
         await db.customSelect('PRAGMA table_info(session_exercises)').get();
     expect(
@@ -105,7 +105,7 @@ void main() {
     expect(
       (await upgraded.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      9,
+      10,
     );
 
     await upgraded

@@ -65,7 +65,7 @@ class AuthApi {
 
   Future<http.Response> _send(Future<http.Response> Function() request) async {
     try {
-      return await request();
+      return await request().timeout(const Duration(seconds: 30));
     } catch (_) {
       throw const AuthException('Could not reach the server.');
     }
@@ -84,7 +84,7 @@ class AuthApi {
 
   AuthSession _session(http.Response r) {
     if (r.statusCode != 200) _fail(r);
-    final json = jsonDecode(r.body) as Map<String, dynamic>;
+    final json = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     return AuthSession(
       user: AuthUser.fromJson(json['user'] as Map<String, dynamic>),
       token: json['token'] as String?,
@@ -122,7 +122,7 @@ class AuthApi {
     final r = await _send(() => _client.get(_u('/auth/me'), headers: _headers(bearer)));
     if (r.statusCode == 401) return null;
     if (r.statusCode != 200) _fail(r);
-    final json = jsonDecode(r.body) as Map<String, dynamic>;
+    final json = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     return AuthUser.fromJson(json['user'] as Map<String, dynamic>);
   }
 
@@ -169,18 +169,43 @@ class AuthApi {
     'X-Quadrille-Expected-Account': expectedAccount,
   };
 
+  Future<Map<String, dynamic>> apiTokens({
+    required String expectedAccount,
+    String? bearer,
+    Map<String, dynamic>? create,
+    String? revokeId,
+  }) async {
+    final url = _u('/account/api-tokens');
+    final headers = _syncHeaders(bearer, expectedAccount);
+    final r = await _send(() {
+      if (create != null) {
+        return _client.post(url, headers: headers, body: jsonEncode(create));
+      }
+      if (revokeId != null) {
+        return _client.delete(
+          _u('/account/api-tokens/$revokeId'),
+          headers: headers,
+        );
+      }
+      return _client.get(url, headers: headers);
+    });
+    if (r.statusCode != 200 && r.statusCode != 201) _fail(r);
+    return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+  }
+
   Future<RemoteSyncState> getSync({
+    int? since,
     required String expectedAccount,
     String? bearer,
   }) async {
     final r = await _send(
       () => _client.get(
-        _u('/sync'),
+        since == null ? _u('/sync') : _u('/sync?since=$since'),
         headers: _syncHeaders(bearer, expectedAccount),
       ),
     );
     if (r.statusCode != 200) _fail(r);
-    final json = jsonDecode(r.body) as Map<String, dynamic>;
+    final json = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
     final exists = json['exists'] == true && json['payload'] != null;
     return RemoteSyncState(
       exists: exists,
@@ -194,16 +219,21 @@ class AuthApi {
     Map<String, dynamic> payload, {
     required String expectedAccount,
     String? bearer,
+    int? basedOn,
+    void Function(Map<String, dynamic> payload)? onMerged,
   }) async {
     final r = await _send(
       () => _client.put(
         _u('/sync'),
         headers: _syncHeaders(bearer, expectedAccount),
-        body: jsonEncode({'payload': payload}),
+        body: jsonEncode({'payload': payload, 'basedOn': ?basedOn}),
       ),
     );
     if (r.statusCode != 200) _fail(r);
-    return ((jsonDecode(r.body) as Map<String, dynamic>)['revision'] as num)
-        .toInt();
+    final json = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    if (json['payload'] case final Map<String, dynamic> merged) {
+      onMerged?.call(merged);
+    }
+    return (json['revision'] as num).toInt();
   }
 }

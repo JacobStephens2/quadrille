@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/domain/enums.dart';
 import '../../../shared/presentation/presentation_opening.dart';
+import '../../sync/sync_indicator.dart';
 import '../../timer/presentation/rest_timer_banner.dart';
 import '../../timer/timer_providers.dart';
 import '../session_ending.dart';
@@ -31,6 +33,10 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider(sessionId)).loadedValue;
+    // A foreground pull can finish or discard the workout on this screen.
+    final ended =
+        session != null &&
+        (session.deletedAt != null || session.status != SessionStatus.active);
     final grid = ref.watch(sessionGridProvider(sessionId));
     final next = ref.watch(sessionRecommendationProvider(sessionId));
     final skipped = ref.watch(sessionSkippedCountProvider(sessionId));
@@ -54,6 +60,8 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             'Could not end this workout: ${outcome!.error}. Please try again.',
           SessionEndingStatus.unavailable =>
             'This workout is no longer active. Return to Today to open a current workout.',
+          null when ended && !pending =>
+            'This workout ended. Return to Today to open a current workout.',
           _ => null,
         };
         final finish = grid.maybeWhen(
@@ -84,6 +92,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             ),
             title: Text(session?.name ?? 'Workout'),
             actions: [
+              const SyncIndicator(),
               SessionNotesAction(sessionId: sessionId),
               PopupMenuButton<String>(
                 enabled: !pending,
@@ -156,7 +165,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                         ),
                       ),
                     ),
-                  if (session != null)
+                  if (session != null && !ended)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                       child: SessionElapsed(startedAt: session.startedAt),
@@ -172,6 +181,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                   for (final row in rows)
                     SessionExerciseCard(
                       row: row,
+                      readOnly: ended,
                       nextSetId: next?.set.id,
                       onTapSet: (set) =>
                           showSetEntrySheet(context, row: row, set: set),

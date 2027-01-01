@@ -10,6 +10,11 @@ import '../domain/previous_session_exercise.dart';
 import '../domain/session_grid.dart';
 import 'completed_set_entry_lookup.dart';
 
+/// A synced change removed this set or ended the workout while it was open.
+class SetUnavailable implements Exception {
+  const SetUnavailable();
+}
+
 /// Persistence for live and historical workout sessions.
 ///
 /// The defining behaviour is [startFromTemplate]: it *snapshots* the template
@@ -225,6 +230,7 @@ class SessionRepository {
   /// Marks it completed by default, bumping `completedAt`.
   Future<void> saveSet(
     String setEntryId, {
+    String? activeSessionId,
     double? weight,
     int? reps,
     int? leftReps,
@@ -235,8 +241,22 @@ class SessionRepository {
     SetStatus status = SetStatus.completed,
   }) async {
     final now = DateTime.now();
-    await (_db.update(_db.setEntries)..where((s) => s.id.equals(setEntryId)))
-        .write(
+    final update = _db.update(_db.setEntries)
+      ..where((s) => s.id.equals(setEntryId));
+    if (activeSessionId != null) {
+      // Test the current session in the same statement as the write. A set
+      // editor can outlive the active grid after a foreground sync.
+      final active = _db.select(_db.workoutSessions)
+        ..where((_) => _liveActiveSession(activeSessionId));
+      final move = _db.sessionExercises;
+      final exercises = _db.selectOnly(move)
+        ..addColumns([move.id])
+        ..where(move.sessionId.equals(activeSessionId) & move.deletedAt.isNull());
+      update.where((s) => s.deletedAt.isNull() &
+          s.sessionExerciseId.isInQuery(exercises) &
+          existsQuery(active));
+    }
+    final changed = await update.write(
       SetEntriesCompanion(
         weight: Value(weight),
         reps: Value(reps),
@@ -251,6 +271,7 @@ class SessionRepository {
         updatedAt: Value(now),
       ),
     );
+    if (activeSessionId != null && changed == 0) throw const SetUnavailable();
   }
 
   /// Appends an extra set to an exercise (e.g. an unplanned bonus set).

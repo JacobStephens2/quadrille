@@ -1,9 +1,17 @@
 """Exercise real middleware, account scoping, persistence and synced workout behavior."""
 
+import io
+import json
 import os
+import runpy
+import sys
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -237,9 +245,6 @@ class AgentTest(PostgresTest):
             ).json()["unchanged"]
         )
         if os.environ.get("QUADRILLE_TEST_FIXTURE"):
-            import json
-            from pathlib import Path
-
             Path(os.environ["QUADRILLE_TEST_FIXTURE"]).write_text(
                 json.dumps(state["payload"])
             )
@@ -411,3 +416,55 @@ class AgentTest(PostgresTest):
         plans = self.call("templates")
         self.assertEqual(self.revision, 1)
         self.assertEqual(len(plans), int(write.result().status_code == 200))
+
+    def test_installed_skill_reads_and_retries_one_write(self):
+        script = (
+            Path(__file__).resolve().parents[1]
+            / "skills/quadrille/scripts/quadrille.py"
+        )
+        token = self.token["secret"]
+
+        def run(*args, body="", lose_reply=False):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (
+                patch.dict(os.environ, QUADRILLE_API_TOKEN=token),
+                patch.object(sys, "argv", [str(script), *args]),
+                patch.object(sys, "stdin", io.StringIO(body)),
+                redirect_stdout(stdout),
+                redirect_stderr(stderr),
+                patch("http.client.HTTPSConnection") as https,
+            ):
+
+                def send(method, path, *, body, headers):
+                    self.assertTrue(path.startswith("/api/workouts/v1/"))
+                    result = self.client.request(
+                        method, path.removeprefix("/api"), headers=headers, content=body
+                    )
+                    if lose_reply:
+                        raise TimeoutError
+                    https.return_value.getresponse.return_value = SimpleNamespace(
+                        status=result.status_code, read=lambda: result.content
+                    )
+
+                https.return_value.request.side_effect = send
+                if lose_reply:
+                    with self.assertRaisesRegex(SystemExit, "outcome is unknown"):
+                        runpy.run_path(str(script), run_name="__main__")
+                else:
+                    runpy.run_path(str(script), run_name="__main__")
+                https.assert_called_once_with("quadrille.app", timeout=30)
+                https.return_value.request.assert_called_once()
+            self.assertNotIn(token, stdout.getvalue() + stderr.getvalue())
+            if lose_reply:
+                return str(uuid.UUID(stderr.getvalue().split()[-1]))
+            return json.loads(stdout.getvalue())
+
+        today = run("GET", "/today")
+        args = ["POST", "/sessions/log", "--revision", str(today["revision"]), "--json"]
+        body = json.dumps({"description": "Easy walk"})
+        key = run(*args, body=body, lose_reply=True)
+        result = run(*args, "--key", key, body=body)
+        history = run("GET", "/sessions", "--query", "status=completed")
+        self.assertEqual(result["revision"], 1)
+        self.assertEqual([s["id"] for s in history["result"]], [result["result"]["id"]])
+        self.assertEqual(history["result"][0]["generalNotes"], "Easy walk")
