@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 # db creates a pool on import. Prevent that before importing either router.
 with patch.dict(os.environ, {"QUADRILLE_SYNC_DB": "unused-in-route-tests"}):
-    with patch("psycopg2.pool.SimpleConnectionPool"):
+    with patch("psycopg2.pool.ThreadedConnectionPool"):
         sync_user = importlib.import_module("sync_user")
         auth = importlib.import_module("auth")
 

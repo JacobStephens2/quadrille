@@ -1,14 +1,15 @@
 """Shared Postgres connection pool + schema bootstrap for the sync service."""
+
 import os
 from contextlib import contextmanager
 
 import psycopg2
 import psycopg2.extras
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 
 DB_URL = os.environ["QUADRILLE_SYNC_DB"]
 
-_pool = SimpleConnectionPool(1, 8, dsn=DB_URL)
+_pool = ThreadedConnectionPool(1, 8, dsn=DB_URL)
 
 
 @contextmanager
@@ -158,3 +159,25 @@ def init_db() -> None:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS rate_limit_idx ON rate_limit_events(key, action, created_at)"
         )
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS api_tokens (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                access TEXT NOT NULL CHECK (access IN ('read','edit','delete')),
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                expires_at TIMESTAMPTZ NOT NULL,
+                last_used_at TIMESTAMPTZ,
+                revoked_at TIMESTAMPTZ
+            );
+            CREATE INDEX IF NOT EXISTS api_tokens_owner ON api_tokens(user_id);
+            CREATE TABLE IF NOT EXISTS workout_requests (
+                token_id UUID NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+                request_id UUID NOT NULL,
+                fingerprint TEXT NOT NULL,
+                result JSONB NOT NULL,
+                PRIMARY KEY (token_id, request_id)
+            )
+        """)
