@@ -11,9 +11,21 @@ import '../settings_providers.dart';
 const _install = 'npx skills add JacobStephens2/quadrille --skill quadrille';
 
 const _levels = {
-  'read': 'Read only',
-  'edit': 'Edit workouts',
-  'delete': 'Edit plus delete',
+  'read': (
+    label: 'Read only',
+    description:
+        'Can view synced workouts, notes, templates and personal records without making changes.',
+  ),
+  'edit': (
+    label: 'Edit workouts',
+    description:
+        'Can view and log workouts and edit sets, notes and templates. Can’t delete or archive.',
+  ),
+  'delete': (
+    label: 'Edit plus delete',
+    description:
+        'Can also discard workouts, delete history, remove sets and archive exercises or templates.',
+  ),
 };
 
 class ApiTokensScreen extends ConsumerStatefulWidget {
@@ -278,21 +290,42 @@ class _ApiTokensState extends ConsumerState<ApiTokensScreen> {
               initialValue: _access,
               key: ValueKey(_access),
               decoration: const InputDecoration(labelText: 'Access'),
+              isExpanded: true,
+              selectedItemBuilder: (_) => [
+                for (final level in _levels.values) Text(level.label),
+              ],
               items: [
                 for (final level in _levels.entries)
-                  DropdownMenuItem(value: level.key, child: Text(level.value)),
+                  DropdownMenuItem(
+                    value: level.key,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            level.value.label,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            level.value.description,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
               onChanged: _busy
                   ? null
                   : (value) => setState(() => _access = value!),
             ),
             const SizedBox(height: 8),
-            Text(switch (_access) {
-              'delete' =>
-                'Can also discard workouts, archive templates and delete history.',
-              'edit' => 'Can create workouts and change existing records.',
-              _ => 'Can view workouts and records without changing them.',
-            }),
+            Text(_levels[_access]!.description),
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(
               initialValue: _days,
@@ -323,7 +356,7 @@ class _ApiTokensState extends ConsumerState<ApiTokensScreen> {
               child: ListTile(
                 title: Text(token['name'] as String),
                 subtitle: Text(
-                  '${_levels[token['access']]}\nCreated ${_date(token['createdAt'])}\n${token['expired'] == true ? 'Expired' : 'Expires'} ${_date(token['expiresAt'])}\nLast used ${_date(token['lastUsedAt'])}',
+                  '${_levels[token['access']]?.label}\nCreated ${_date(token['createdAt'])}\n${token['expired'] == true ? 'Expired' : 'Expires'} ${_date(token['expiresAt'])}\nLast used ${_date(token['lastUsedAt'])}',
                 ),
                 trailing: IconButton(
                   tooltip: 'Revoke',

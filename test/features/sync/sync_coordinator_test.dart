@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:quadrille/app/theme.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/database/workout_rows.dart';
 import 'package:quadrille/core/providers.dart';
@@ -25,6 +26,7 @@ import 'package:quadrille/features/auth/data/token_store.dart';
 import 'package:quadrille/features/timer/timer_providers.dart';
 import 'package:quadrille/features/exercises/data/exercise_repository.dart';
 import 'package:quadrille/features/settings/data/settings_repository.dart';
+import 'package:quadrille/features/settings/presentation/api_tokens_screen.dart';
 import 'package:quadrille/features/settings/presentation/settings_screen.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
 import 'package:quadrille/features/sync/foreground_sync.dart';
@@ -939,6 +941,51 @@ void main() {
       expect((await repo.getById(id))!.name, 'Agent edit');
     },
   );
+
+  for (final width in [320.0, 1432.0]) {
+    testWidgets('token access menu explains all levels at width $width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 820);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      syncRequest = (_) async => response({'tokens': []});
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: QuadrilleTheme.dark(),
+            home: ApiTokensScreen(
+              owner: container.read(authSyncContextProvider)!,
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() async => pumpEventQueue());
+      await tester.pumpAndSettle();
+      final access = find.byType(DropdownButtonFormField<String>);
+      await tester.ensureVisible(access);
+      await tester.tap(access);
+      await tester.pumpAndSettle();
+      final options = find.byType(DropdownMenuItem<String>);
+      expect(options, findsNWidgets(3));
+      Finder description(String text) =>
+          find.descendant(of: options, matching: find.textContaining(text));
+      expect(description('without making changes'), findsOneWidget);
+      expect(description('Can’t delete or archive'), findsOneWidget);
+      final deletion = description('discard workouts');
+      expect(deletion, findsOneWidget);
+      await tester.ensureVisible(deletion);
+      await tester.pumpAndSettle();
+      await tester.tap(deletion);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit plus delete'), findsOneWidget);
+      expect(find.textContaining('discard workouts'), findsOneWidget);
+      expect(find.textContaining('without making changes'), findsNothing);
+      expect(requests.map((r) => r.method), ['GET']);
+    });
+  }
 
   testWidgets(
     'verified owner creates, dismisses and revokes a read-only token',
