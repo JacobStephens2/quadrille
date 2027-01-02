@@ -6,7 +6,9 @@ workout log. The demo uses sample data in memory and makes no API requests.
 
 The owner chose the paper log because it shows where Quadrille came from.
 The layout takes its cues from the [original workout sheets](workout-sheet-photos/).
-The design comparison is preserved on the local branch `prototype/marketing-page`.
+The design comparisons are preserved on the local branches
+`prototype/marketing-page` and `prototype/set-entry`. The owner chose
+inline entry to keep the numbers on the paper sheet.
 
 ## Preview and publish
 
@@ -17,9 +19,11 @@ Run this command from the repository root, then visit
 python3 -m http.server 8741 --bind 127.0.0.1 --directory web
 ```
 
-Check off set two on the sheet or use **Log set 2**. Adjust or skip the
-90-second rest, log the last set, then choose **Try again**. Reloading also
-resets the example. Check both a narrow and a wide screen.
+Edit the underlined weight and reps on set two. Enter moves from weight to
+reps, then logs the set. The check mark and **Log set 2** work too. Adjust or
+skip the 90-second rest. Set three starts with the values you just logged.
+Change them and check that set two stays intact. **Try again** and a page
+reload both restore the sample. Check both a narrow and a wide screen.
 
 `tool/deploy_web.sh` copies the page and all its assets into `build/web/about/`
 after Flutter builds the app. The Deploy workflow runs it on pushes to `master`.

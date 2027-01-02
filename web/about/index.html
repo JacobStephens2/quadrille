@@ -72,13 +72,21 @@
             <div class="exercise"><h3>Bench press</h3><span>3 × 8</span></div>
             <table>
               <caption class="sr">Sample workout. Weight in pounds × reps. Changes stay on this page.</caption>
-              <thead><tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today</th><th scope="col">Done</th></tr></thead>
+              <thead><tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today (lb)</th><th scope="col">Done</th></tr></thead>
               <tbody>
                 <tr class="logged"><th scope="row">1</th><td>135 × 8</td><td>140 × 8</td><td><span class="mark" aria-label="Logged" role="img"></span></td></tr>
                 <tr class="current"><th scope="row">2</th><td>135 × 8</td><td>140 × 8</td><td><button class="mark" type="button" aria-label="Log set 2" disabled></button></td></tr>
                 <tr><th scope="row">3</th><td>135 × 7</td><td>140 × 8</td><td><button class="mark" type="button" aria-label="Log set 3" disabled></button></td></tr>
               </tbody>
             </table>
+            <template id="set-entry">
+              <div class="entry">
+                <input value="140" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Weight in pounds" aria-describedby="entry-error">
+                <span aria-hidden="true">×</span>
+                <input value="8" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="Reps" aria-describedby="entry-error">
+              </div>
+            </template>
+            <p id="entry-error" role="status"></p>
             <div class="controls">
               <span class="rest"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg> Rest <strong id="remaining" role="timer">01:30</strong></span>
               <strong id="complete" hidden>3 sets complete</strong>
@@ -90,7 +98,7 @@
               <noscript>Sample log</noscript>
             </div>
             <p class="sr" id="announcement" role="status"></p>
-            <div id="tip" hidden>Try logging a set <svg viewBox="0 0 85 53" aria-hidden="true"><path d="M5 41 Q64 59 77 5 M58 15 L78 4 L81 25"/></svg></div>
+            <div id="tip" hidden>Edit the numbers, then log <svg viewBox="0 0 85 53" aria-hidden="true"><path d="M5 41 Q64 59 77 5 M58 15 L78 4 L81 25"/></svg></div>
           </div>
           <div class="pencil" aria-hidden="true"></div>
         </section>

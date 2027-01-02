@@ -4,10 +4,41 @@ const rows = demo.querySelectorAll('tbody tr');
 const action = demo.querySelector('#action');
 const remaining = demo.querySelector('#remaining');
 const adjust = demo.querySelector('#adjust');
+const entry = demo.querySelector('#set-entry').content.firstElementChild.cloneNode(true);
+const [weight, reps] = entry.querySelectorAll('input');
+const error = demo.querySelector('#entry-error');
 const restSeconds = 90;
 let interval;
 let deadline;
 let stage;
+
+// Move the same two inputs to set 3 so it starts with the previous set's values.
+function formatSet() {
+  return Number(weight.value.replace(',', '.')) + ' × ' + Number(reps.value);
+}
+
+function validateEntry() {
+  const pounds = weight.value.replace(',', '.');
+  const weightOK = /^\d{1,4}(?:\.\d{1,2})?$/.test(pounds) && Number(pounds) > 0;
+  const repsOK = /^\d{1,3}$/.test(reps.value) && Number(reps.value) > 0;
+  weight.setAttribute('aria-invalid', String(!weightOK));
+  reps.setAttribute('aria-invalid', String(!repsOK));
+  error.textContent = !weightOK ? 'Enter 0.01 to 9,999.99 lb, up to two decimal places.'
+    : !repsOK ? 'Enter a whole number from 1 to 999 reps.' : '';
+  action.disabled = !weightOK || !repsOK;
+  demo.querySelector('.current .mark').disabled = action.disabled;
+  return !action.disabled;
+}
+
+entry.addEventListener('input', validateEntry);
+entry.addEventListener('focusin', event => event.target.select());
+entry.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (event.target === weight) reps.focus();
+  else logSet();
+});
 
 function show(nextStage, message = '') {
   stage = nextStage;
@@ -32,7 +63,16 @@ function show(nextStage, message = '') {
   action.hidden = false;
   action.textContent = resting ? 'Skip' : done ? 'Try again' : 'Log set ' + (current + 1);
   demo.querySelector('#announcement').textContent = message;
-  if (stage === 'second') remaining.textContent = '01:30';
+  if (stage === 'second') {
+    remaining.textContent = '01:30';
+    weight.value = weight.defaultValue;
+    reps.value = reps.defaultValue;
+    rows[2].cells[2].textContent = formatSet();
+  }
+  if (current !== -1) {
+    rows[current].cells[2].replaceChildren(entry);
+    validateEntry();
+  }
 }
 
 function endRest() {
@@ -51,7 +91,14 @@ function tick() {
 }
 
 function logSet() {
+  if (!validateEntry()) {
+    entry.querySelector('[aria-invalid="true"]').focus();
+    return;
+  }
+  const recorded = formatSet();
+  entry.replaceWith(recorded);
   if (stage === 'second') {
+    rows[2].cells[2].textContent = recorded;
     deadline = Date.now() + restSeconds * 1000;
     show('rest', 'Set 2 logged. Rest for 90 seconds.');
     tick();

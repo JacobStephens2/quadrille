@@ -171,8 +171,36 @@ thead th {
 }
 tbody td, tbody th { font: 600 1.48em/1 Caveat, cursive; height: max(2em, 36px); color: var(--pen); }
 td:nth-child(2) { color: #526076; }
-thead th:first-child, thead th:last-child { width: 16%; }
+thead th:first-child { width: 13%; }
+thead th:nth-child(2) { width: 28%; }
+thead th:last-child { width: 16%; }
 .current { background: #ffe3654d; }
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 1fr);
+  gap: .1em;
+  align-items: center;
+  padding-inline: .12em;
+}
+.entry input {
+  width: 100%;
+  min-width: 0;
+  height: max(32px, 1.55em);
+  padding: 0;
+  background: #fffef6cf;
+  color: var(--blue);
+  font: inherit;
+  font-size: max(16px, 1em);
+  text-align: center;
+  letter-spacing: -.025em;
+  border: none;
+  border-bottom: 2px dashed currentColor;
+  border-radius: 3px;
+}
+.entry input:focus { background: white; outline: 2px solid currentColor; outline-offset: 0; }
+.entry input[aria-invalid=true], #entry-error { color: #982405; }
+#entry-error:not(:empty) { font-size: max(13px, .85em); margin: -.5em 0 1em; }
+#action:disabled, .current .mark:disabled { opacity: .55; }
 .mark {
   display: grid;
   place-items: center;
