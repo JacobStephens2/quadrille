@@ -40,20 +40,37 @@ deadline, so it stays correct without the phone streaming ticks.
 
 ## Build & release (iOS app + embedded watch app)
 
-Prereqs: Flutter on PATH, Xcode, and the org App Store Connect API key (`.p8`
-stored locally, not in the repo).
+Install Flutter and Xcode with both iOS and watchOS support. Keep the team's
+App Store Connect API key in `~/.appstoreconnect/private_keys/`. Set
+`ASC_KEY_ID` and `ASC_ISSUER_ID` to the corresponding IDs.
 
 ```sh
-# 1. Generate Drift/Riverpod code — *.g.dart are NOT committed.
+# Fetch the locked packages and generate the Drift database.
+flutter pub get --enforce-lockfile
 dart run build_runner build
 
-# 2. Build a signed App Store IPA (iOS app + embedded watch app).
+# Use this command when Xcode is set up for automatic signing.
 flutter build ipa --release --export-options-plist=ios/ExportOptions.plist
+```
 
-# 3. Upload to TestFlight.
-xcrun altool --upload-app --type ios \
-  -f build/ios/ipa/quadrille.ipa \
-  --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
+For a Mac with only the Apple Distribution identity, use the following
+commands in place of the automatic signing command. Install the matching
+App Store profiles named `Quadrille iOS App Store` and `Quadrille Watch App Store`
+before exporting. Xcode signs both apps during export.
+
+```sh
+flutter build ipa --release --no-codesign
+xcodebuild -exportArchive -archivePath build/ios/archive/Runner.xcarchive \
+  -exportPath build/ios/ipa -exportOptionsPlist ios/ExportOptionsManual.plist
+```
+
+Validate the signed package, then upload it and wait for processing.
+
+```sh
+xcrun altool --validate-app build/ios/ipa/quadrille.ipa \
+  --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID" &&
+xcrun altool --upload-package build/ios/ipa/quadrille.ipa --wait \
+  --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
 ```
 
 Bump `version:` in `pubspec.yaml` (`x.y.z+build`) before each release. Both the

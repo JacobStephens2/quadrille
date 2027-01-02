@@ -5,10 +5,6 @@ import WatchConnectivity
 /// MethodChannel and forwards them to the paired Apple Watch via
 /// WatchConnectivity (applicationContext = latest-state delivery, ideal for a
 /// single "current rest").
-///
-/// NOTE: This is scaffolding. It compiles into the iOS Runner, but the watch
-/// experience only works once the watchOS target is added in Xcode and this
-/// bridge is started from AppDelegate (see docs/watchos-setup.md).
 final class WatchConnectivityBridge: NSObject {
   static let shared = WatchConnectivityBridge()
 
