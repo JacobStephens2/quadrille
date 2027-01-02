@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0c0d">
+  <meta name="theme-color" content="#fcfaf3">
   <title>Quadrille — Workout log and rest timer for lifters</title>
   <meta name="description" content="Log weights and reps, time your rest and see your personal records. Quadrille works offline on the web and Android. Start without an account.">
   <link rel="canonical" href="https://quadrille.app/about/">
   <link rel="icon" href="/branding/icon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Quadrille — Log your sets. Time your rest.">
+  <meta property="og:title" content="Quadrille — Your workout, on one sheet.">
   <meta property="og:description" content="A workout log that remembers what you lifted last time and tells you when to lift again.">
   <meta property="og:url" content="https://quadrille.app/about/">
-  <meta property="og:image" content="https://quadrille.app/about/preview.jpg">
+  <meta property="og:image" content="https://quadrille.app/about/paper-log.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Quadrille workout tracker. A lifter grips a barbell before a deadlift.">
+  <meta property="og:image:alt" content="A handwritten bench press log on graph paper, with a rest timer.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="demo.js" defer></script>
@@ -42,119 +42,74 @@
     </symbol>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
-  <header>
-    <div class="wrap nav-bar">
-      <a class="brand" href="#top"><img src="/branding/icon.svg" alt="" width="40" height="40">Quadrille</a>
-      <nav aria-label="Page sections">
-        <a href="#features">Features</a>
-        <a href="#demo">Live demo</a>
-        <a href="#faq">FAQ</a>
-      </nav>
-      <div class="nav-actions">
-        <a class="github" href="https://github.com/JacobStephens2/quadrille" aria-label="Quadrille on GitHub">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.09-.73.09-.73 1.2.08 1.83 1.24 1.83 1.24 1.07 1.83 2.81 1.3 3.5.99.1-.78.41-1.31.76-1.61-2.67-.31-5.47-1.34-5.47-5.94 0-1.31.46-2.39 1.24-3.23-.13-.31-.54-1.53.12-3.19 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.19.77.84 1.24 1.92 1.24 3.23 0 4.61-2.81 5.63-5.49 5.93.43.38.82 1.11.82 2.24v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .3Z"/></svg>
-        </a>
-        <a class="button outline small" href="/">Open app <svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
-      </div>
-    </div>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="/branding/icon.svg" alt="" width="40" height="40">Quadrille</a>
+    <nav aria-label="Explore Quadrille">
+      <a href="#features">How it works</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/JacobStephens2/quadrille">GitHub</a>
+    </nav>
+    <a class="button" href="/">Open app <svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
   </header>
 
   <main id="main">
     <section class="hero" aria-labelledby="headline">
-      <img class="hero-photo" alt="" src="deadlift.webp" width="1860" height="846" fetchpriority="high">
-      <div class="wrap hero-content">
-        <div class="kicker">Weightlifting tracker</div>
-        <h1 id="headline">Log your sets.<br><span>Time your rest.</span></h1>
-        <p class="lead">Track weights and reps, see what you lifted last time, and get a cue when it’s time for your next set.</p>
-        <div class="actions">
-          <a class="button gold" href="/">Start tracking <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
-          <a class="button outline" href="https://github.com/JacobStephens2/quadrille/releases/latest"><svg class="icon" aria-hidden="true"><use href="#android"/></svg>Android APK</a>
+      <div class="wrap layout">
+        <div class="intro">
+          <h1 id="headline">Your workout,<br>on <span>one sheet.<svg viewBox="0 0 400 30" preserveAspectRatio="none" aria-hidden="true"><path d="M2 23 Q120 -4 395 12 Q195 12 33 27"/></svg></span></h1>
+          <p>Keep the feel of a paper log. Quadrille remembers your last lift, tracks every set and times your rest.</p>
+          <div class="actions">
+            <a class="button" href="/">Start your log <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a href="https://github.com/JacobStephens2/quadrille/releases/latest"><svg class="icon" aria-hidden="true"><use href="#android"/></svg> Android APK</a>
+          </div>
+          <small>Free to use &nbsp;·&nbsp; Works offline &nbsp;·&nbsp; No account needed</small>
         </div>
-        <div class="assurances">
-          <span><svg class="icon" aria-hidden="true"><use href="#check"/></svg>No account required</span>
-          <span><svg class="icon" aria-hidden="true"><use href="#check"/></svg>Works offline</span>
-        </div>
+
+        <section class="desk" id="demo" aria-label="Try logging a sample bench press set">
+          <div class="paper">
+            <div class="tape" aria-hidden="true"></div>
+            <div class="sheet-title"><h2>Push day</h2><span>Week 04</span></div>
+            <div class="exercise"><h3>Bench press</h3><span>3 × 8</span></div>
+            <table>
+              <caption class="sr">Sample workout. Weight in pounds × reps. Changes stay on this page.</caption>
+              <thead><tr><th scope="col">Set</th><th scope="col">Last time</th><th scope="col">Today</th><th scope="col">Done</th></tr></thead>
+              <tbody>
+                <tr class="logged"><th scope="row">1</th><td>135 × 8</td><td>140 × 8</td><td><span class="mark" aria-label="Logged" role="img"></span></td></tr>
+                <tr class="current"><th scope="row">2</th><td>135 × 8</td><td>140 × 8</td><td><button class="mark" type="button" aria-label="Log set 2" disabled></button></td></tr>
+                <tr><th scope="row">3</th><td>135 × 7</td><td>140 × 8</td><td><button class="mark" type="button" aria-label="Log set 3" disabled></button></td></tr>
+              </tbody>
+            </table>
+            <div class="controls">
+              <span class="rest"><svg class="icon" aria-hidden="true"><use href="#clock"/></svg> Rest <strong id="remaining" role="timer">01:30</strong></span>
+              <strong id="complete" hidden>3 sets complete</strong>
+              <div id="adjust" hidden>
+                <button type="button" data-seconds="-15" aria-label="−15s, shorten rest">−15s</button>
+                <button type="button" data-seconds="30" aria-label="+30s, extend rest">+30s</button>
+              </div>
+              <button class="button" type="button" id="action" hidden>Log set 2</button>
+              <noscript>Sample log</noscript>
+            </div>
+            <p class="sr" id="announcement" role="status"></p>
+            <div id="tip" hidden>Try logging a set <svg viewBox="0 0 85 53" aria-hidden="true"><path d="M5 41 Q64 59 77 5 M58 15 L78 4 L81 25"/></svg></div>
+          </div>
+          <div class="pencil" aria-hidden="true"></div>
+        </section>
       </div>
     </section>
 
-    <section id="features" aria-label="Features">
-      <div class="wrap features">
-        <article>
-          <svg class="icon" viewBox="0 0 32 32" aria-hidden="true">
-            <rect x="3" y="4" width="26" height="24" rx="3"/>
-            <path d="M3 12h26M3 20h26M12 12v16m8.5-16v16"/>
-          </svg>
-          <h2>Reusable templates</h2>
-          <p>Save your exercises, rep ranges and supersets. Start the same routine again with a tap.</p>
-        </article>
-        <article>
-          <svg class="icon" aria-hidden="true"><use href="#clock"/></svg>
-          <h2>Automatic rest timers</h2>
-          <p>Set a rest interval for each exercise. Logging a set starts the countdown, even if you put your phone away.</p>
-        </article>
-        <article>
-          <svg class="icon" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="M3 25 13 15l6 6L29 8m-9 0h9v9"/>
-          </svg>
-          <h2>Personal records</h2>
-          <p>Look back at every session and see your heaviest lift and estimated one-rep max for each exercise.</p>
-        </article>
-      </div>
-    </section>
-
-    <section id="demo" aria-labelledby="demo-title">
-      <div class="wrap demo-layout">
-        <div class="demo-intro">
-          <div class="kicker">Live demo</div>
-          <h2 class="display" id="demo-title">Try a set.</h2>
-          <p class="lead">Your first set is in the log. Adjust the weight or reps for set two, then log it to start your rest timer.</p>
-          <p class="note">This sample workout stays on this page.</p>
-        </div>
-
-        <noscript>Turn on JavaScript to try the sample workout.</noscript>
-        <div class="sheet" id="sheet" hidden>
-          <div class="sheet-heading">
-            <div>
-              <h3>Deadlift</h3>
-              <p>3 sets &nbsp;·&nbsp; 5 reps &nbsp;·&nbsp; 90s rest</p>
-            </div>
-            <button type="button" id="reset" title="Reset demo" aria-label="Reset demo">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 .2 7"/></svg>
-            </button>
-          </div>
-          <table aria-label="Sample deadlift sets">
-            <thead><tr><th>Set</th><th>Weight (lb)</th><th>Reps</th><th><span class="sr">Status</span></th></tr></thead>
-            <tbody id="sets"></tbody>
-          </table>
-          <template id="adjust">
-            <div class="stepper">
-              <button type="button">−</button>
-              <output></output>
-              <button type="button">+</button>
-            </div>
-          </template>
-          <p id="announcement" class="sr" role="status"></p>
-          <button type="button" class="button gold" id="log">Log set 2 <svg class="icon" aria-hidden="true"><use href="#check"/></svg></button>
-          <div id="rest" hidden>
-            <div class="timer">
-              <svg viewBox="0 0 40 40" aria-hidden="true">
-                <circle cx="20" cy="20" r="17"/>
-                <circle id="progress" cx="20" cy="20" r="17" pathLength="1"/>
-              </svg>
-              <div><span>Rest timer</span><strong id="remaining" role="timer">01:30</strong></div>
-            </div>
-            <div class="timer-actions">
-              <button type="button" data-seconds="-15" aria-label="−15s, shorten rest">−15s</button>
-              <button type="button" data-seconds="30" aria-label="+30s, extend rest">+30s</button>
-              <button type="button" id="skip">Skip</button>
-            </div>
-          </div>
-          <div id="complete" hidden>
-            <strong>3 sets complete</strong>
-            <button type="button" id="again">Try again</button>
-          </div>
-        </div>
-      </div>
+    <section id="features" class="wrap" aria-label="How it works">
+      <article>
+        <span aria-hidden="true">01</span><h2>Plan once.</h2>
+        <p>Save your exercises, sets and rest intervals. Pick the same template next week.</p>
+      </article>
+      <article>
+        <span aria-hidden="true">02</span><h2>Log as you lift.</h2>
+        <p>Check off a set to start your timer. Put your phone down between lifts.</p>
+      </article>
+      <article>
+        <span aria-hidden="true">03</span><h2>See what changed.</h2>
+        <p>Look back at past sessions and find your heaviest set for each exercise.</p>
+      </article>
     </section>
 
     <section id="faq" aria-labelledby="faq-title">
@@ -188,7 +143,7 @@
     <section class="closing" aria-labelledby="closing-title">
       <div class="wrap">
         <h2 id="closing-title" class="display">Ready for your next set?</h2>
-        <a class="button dark" href="/">Open Quadrille <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="button" href="/">Open Quadrille <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
     </section>
   </main>

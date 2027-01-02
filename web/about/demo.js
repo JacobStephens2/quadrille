@@ -1,115 +1,77 @@
-// A self-contained example. No calls to the app, storage or notifications.
-const byId = id => document.getElementById(id);
-const sets = byId('sets');
-const log = byId('log');
-const rest = byId('rest');
-const complete = byId('complete');
-const announcement = byId('announcement');
-const total = 3;
+// This paper log is a sample only. Its state never leaves the page.
+const demo = document.querySelector('#demo');
+const rows = demo.querySelectorAll('tbody tr');
+const action = demo.querySelector('#action');
+const remaining = demo.querySelector('#remaining');
+const adjust = demo.querySelector('#adjust');
 const restSeconds = 90;
-let entries;
-let draft;
-let deadline;
 let interval;
+let deadline;
+let stage;
 
-function stepper(field, step, min, max) {
-  const control = byId('adjust').content.firstElementChild.cloneNode(true);
-  const value = control.querySelector('output');
-  const [minus, plus] = control.querySelectorAll('button');
-  const unit = field === 'weight' ? '5 pounds' : '1 rep';
-  minus.setAttribute('aria-label', 'Decrease ' + field + ' by ' + unit);
-  plus.setAttribute('aria-label', 'Increase ' + field + ' by ' + unit);
-  function update(delta) {
-    draft[field] += delta;
-    value.textContent = draft[field];
-    minus.disabled = draft[field] <= min;
-    plus.disabled = draft[field] >= max;
-  }
-  minus.onclick = () => update(-step);
-  plus.onclick = () => update(step);
-  update(0);
-  return control;
-}
+function show(nextStage, message = '') {
+  stage = nextStage;
+  const resting = stage === 'rest';
+  const done = stage === 'complete';
+  const current = stage === 'second' ? 1 : stage === 'third' ? 2 : -1;
+  const logged = stage === 'second' ? 1 : done ? 3 : 2;
 
-function showSets() {
-  sets.replaceChildren();
-  for (let i = 0; i < total; i++) {
-    const row = sets.insertRow();
-    row.insertCell().textContent = i + 1;
-    const weight = row.insertCell();
-    const reps = row.insertCell();
-    const status = row.insertCell();
-    if (entries[i]) {
-      weight.textContent = entries[i].weight;
-      reps.textContent = entries[i].reps;
-      status.append(log.querySelector('svg').cloneNode(true));
-      status.setAttribute('aria-label', 'Logged');
-    } else if (i === entries.length && !deadline) {
-      row.className = 'active';
-      weight.append(stepper('weight', 5, 5, 995));
-      reps.append(stepper('reps', 1, 1, 99));
-      status.setAttribute('aria-label', 'Current set');
-    } else {
-      weight.textContent = reps.textContent = '—';
-      status.setAttribute('aria-label', 'Upcoming');
+  rows.forEach((row, i) => {
+    row.classList.toggle('current', i === current);
+    row.classList.toggle('logged', i < logged);
+    const check = row.querySelector('button.mark');
+    if (check) {
+      check.disabled = i !== current;
+      check.setAttribute('aria-label', i < logged ? 'Set ' + (i + 1) + ' logged' : 'Log set ' + (i + 1));
     }
-  }
-  const done = entries.length === total;
-  rest.hidden = !deadline;
-  complete.hidden = !done;
-  log.hidden = done || !!deadline;
-  if (!log.hidden) log.firstChild.textContent = 'Log set ' + (entries.length + 1) + ' ';
-}
-
-function reset() {
-  clearInterval(interval);
-  deadline = 0;
-  entries = [{ weight: 225, reps: 5 }];
-  draft = { ...entries[0] };
-  showSets();
+  });
+  demo.querySelector('#tip').hidden = stage !== 'second';
+  demo.querySelector('.rest').hidden = done;
+  demo.querySelector('#complete').hidden = !done;
+  adjust.hidden = !resting;
+  action.hidden = false;
+  action.textContent = resting ? 'Skip' : done ? 'Try again' : 'Log set ' + (current + 1);
+  demo.querySelector('#announcement').textContent = message;
+  if (stage === 'second') remaining.textContent = '01:30';
 }
 
 function endRest() {
-  const moveFocus = rest.contains(document.activeElement);
+  const moveFocus = adjust.contains(document.activeElement);
   clearInterval(interval);
-  deadline = 0;
-  showSets();
-  announcement.textContent = 'Rest complete. Ready for set 3.';
-  if (moveFocus) log.focus({ preventScroll: true });
+  remaining.textContent = '00:00';
+  show('third', 'Rest complete. Ready for set 3.');
+  if (moveFocus) action.focus({preventScroll: true});
 }
 
 function tick() {
   const seconds = Math.ceil((deadline - Date.now()) / 1000);
   if (seconds <= 0) return endRest();
-  byId('remaining').textContent = [Math.floor(seconds / 60), seconds % 60]
+  remaining.textContent = [Math.floor(seconds / 60), seconds % 60]
     .map(n => String(n).padStart(2, '0')).join(':');
-  byId('progress').style.strokeDashoffset = 1 - Math.min(1, seconds / restSeconds);
 }
 
-log.onclick = () => {
-  entries.push({ ...draft });
-  if (entries.length < total) {
+function logSet() {
+  if (stage === 'second') {
     deadline = Date.now() + restSeconds * 1000;
+    show('rest', 'Set 2 logged. Rest for 90 seconds.');
     tick();
     interval = setInterval(tick, 250);
-    announcement.textContent = 'Set 2 logged. Rest for 90 seconds.';
-  } else {
-    announcement.textContent = 'All three sets complete.';
+  } else if (stage === 'third') {
+    show('complete', 'All three sample sets logged.');
   }
-  showSets();
-  byId(deadline ? 'skip' : 'again').focus({ preventScroll: true });
-};
-for (const button of rest.querySelectorAll('[data-seconds]')) {
+  action.focus({preventScroll: true});
+}
+
+for (const check of demo.querySelectorAll('button.mark')) check.onclick = logSet;
+for (const button of adjust.querySelectorAll('button')) {
   button.onclick = () => {
-    deadline += Number(button.dataset.seconds) * 1000;
+    deadline = Math.min(deadline + Number(button.dataset.seconds) * 1000, Date.now() + 3600000);
     tick();
   };
 }
-byId('skip').onclick = endRest;
-byId('reset').onclick = byId('again').onclick = () => {
-  reset();
-  announcement.textContent = 'Demo reset. Ready for set 2.';
-  log.focus({ preventScroll: true });
+action.onclick = () => {
+  if (stage === 'rest') endRest();
+  else if (stage === 'complete') show('second', 'Sample reset. Ready for set 2.');
+  else logSet();
 };
-reset();
-byId('sheet').hidden = false;
+show('second');
