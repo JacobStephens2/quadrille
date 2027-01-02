@@ -16,8 +16,8 @@ reliable rest timer that buzzes your wrist when it's time for the next set.
 | --- | --- | --- |
 | Web | live at [quadrille.app](https://quadrille.app) | Flutter web |
 | Android | signed APKs on [GitHub Releases](https://github.com/JacobStephens2/quadrille/releases) | Flutter |
-| iOS | in progress (App Store signing wired) | Flutter |
-| watchOS | in progress | native SwiftUI companion via WatchConnectivity |
+| iOS | invite-only TestFlight beta | Flutter |
+| watchOS | [companion included in the iOS beta](docs/watchos-setup.md) | native SwiftUI via WatchConnectivity |
 
 ## Coach
 
