@@ -115,33 +115,96 @@ void main() {
     await bothShow(full);
   });
 
-  test('a set done elsewhere is never lost to a trim', () async {
-    await bothShow(full);
-    final fly = (await tablet.sessions.readGrid(id)).last;
-    await tablet.sessions.saveSet(fly.sets.first.id, weight: 30, reps: 12);
-    await upload(tablet.db);
-    await trim();
-    await upload(phone.db);
+  /// Uploads from both, the one in [order] first, then shows each the result.
+  Future<void> exchange(List<CoachFixture> order) async {
+    for (final f in [...order, ...order, ...order]) {
+      await upload(f.db);
+    }
+  }
 
-    // Both edits are kept for the owner to choose between.
-    final conflicts = conflictsOf(await SyncJournal(phone.db).read());
-    expect([
-      for (final c in conflicts) (c['cloud'] as Map)['id'],
-    ], contains(fly.sets.first.id));
-    final stored = (cloud.tables['setEntries'] as List)
-        .cast<SyncRow>()
-        .singleWhere((set) => set['id'] == fly.sets.first.id);
-    expect(stored['status'], SetStatus.completed.name);
-    expect(stored['deletedAt'], isNull);
-  });
+  Future<List<SyncRow>> conflicts(CoachFixture f) async =>
+      conflictsOf(await SyncJournal(f.db).read());
+
+  /// Names of the exercises showing the set the tablet logged.
+  Future<List<String>> logged(CoachFixture f) async => [
+    for (final row in await f.sessions.readGrid(id))
+      if (row.sets.any((s) => s.status == SetStatus.completed && s.reps == 12))
+        row.exercise.displayName,
+  ];
+
+  for (final phoneFirst in [true, false]) {
+    final first = phoneFirst ? 'phone' : 'tablet';
+    List<CoachFixture> order() =>
+        phoneFirst ? [phone, tablet] : [tablet, phone];
+
+    test('a set logged elsewhere survives a trim, $first first', () async {
+      await bothShow(full);
+      final fly = (await tablet.sessions.readGrid(id)).last;
+      await tablet.sessions.saveSet(fly.sets.first.id, weight: 30, reps: 12);
+      await trim();
+      await exchange(order());
+
+      // The device that sent last is asked, and can keep the set.
+      final asked = order().last;
+      final conflict = (await conflicts(asked)).single;
+      await SyncJournal(
+        asked.db,
+      ).resolve(conflict, useDevice: identical(asked, tablet));
+      await exchange([asked, order().first]);
+      expect(await logged(phone), ['Fly']);
+      expect(await logged(tablet), ['Fly']);
+      expect(await conflicts(phone), isEmpty);
+      expect(await conflicts(tablet), isEmpty);
+    });
+
+    test('a set added and logged elsewhere survives, $first first', () async {
+      await bothShow(full);
+      final fly = (await tablet.sessions.readGrid(id)).last;
+      final extra = await tablet.sessions.addSet(fly.exercise.id);
+      await tablet.sessions.saveSet(extra, weight: 30, reps: 12);
+      await trim();
+      await exchange(order());
+      expect(await logged(phone), ['Fly']);
+      expect(await logged(tablet), ['Fly']);
+    });
+
+    test('a set logged elsewhere never joins a swap, $first first', () async {
+      await bothShow(full);
+      final fly = (await tablet.sessions.readGrid(id)).last;
+      await tablet.sessions.saveSet(fly.sets.first.id, weight: 30, reps: 12);
+      await phone.sessions.swapExercise(
+        fly.exercise.id,
+        displayName: 'Dips',
+        loadKind: LoadKind.bodyweight,
+        isUnilateral: false,
+      );
+      await exchange(order());
+      final asked = order().last;
+      await SyncJournal(asked.db).resolve(
+        (await conflicts(asked)).single,
+        useDevice: identical(asked, tablet),
+      );
+      await exchange([asked, order().first]);
+      for (final f in [phone, tablet]) {
+        expect(await logged(f), ['Fly']);
+        expect((await seen(f))['Dips'], [pending, pending, pending]);
+      }
+    });
+  }
 
   test('a swap and a postponed exercise reach the other device', () async {
     await bothShow(full);
     final bench = (await phone.sessions.readGrid(id)).first;
-    await phone.sessions.postponeExercise(bench.exercise.id);
-    await upload(phone.db);
-    await upload(tablet.db);
-    expect((await seen(phone)).keys, ['Fly', 'Bench']);
-    expect((await seen(tablet)).keys, ['Fly', 'Bench']);
+    await phone.sessions.swapExercise(
+      bench.exercise.id,
+      displayName: 'Dips',
+      loadKind: LoadKind.bodyweight,
+      isUnilateral: false,
+    );
+    final dips = (await phone.sessions.readGrid(id)).first;
+    expect(await phone.sessions.postponeExercise(dips.exercise.id), isTrue);
+    await bothShow({'Fly': full['Fly']!, 'Dips': full['Bench']!});
+    expect((await seen(phone)).keys, ['Fly', 'Dips']);
+    expect((await seen(tablet)).keys, ['Fly', 'Dips']);
   });
 }

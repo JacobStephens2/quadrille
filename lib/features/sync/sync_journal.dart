@@ -191,6 +191,7 @@ class SyncJournal {
       }
     }
     if (apply.isNotEmpty) await rows.merge({'tables': apply}, resolved: true);
+    await rows.reviveLoggedExercises();
     final next = point.copyWith(
       snapshot: Value(jsonEncode(cloud)),
       revision: revision,
@@ -223,6 +224,7 @@ class SyncJournal {
             },
           }, resolved: true);
         }
+        await rows.reviveLoggedExercises();
         conflicts.remove(match);
         await _save(
           point.copyWith(

@@ -150,7 +150,7 @@ def put_shared_log(
                 """,
                 (user["user_id"], body.consent.version, log, len(workouts)),
             )
-        elif available() and workouts:
+        elif available():
             # Update only: a refresh still in flight when the user stops
             # sharing must not bring the log back.
             cur.execute(

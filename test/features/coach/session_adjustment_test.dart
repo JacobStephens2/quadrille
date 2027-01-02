@@ -1,7 +1,5 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/domain/rep_target.dart';
 import 'package:quadrille/core/providers.dart';
@@ -167,25 +165,6 @@ void main() {
       final swapped = (await grid(id)).single;
       expect(swapped.isDurationBased, isFalse);
       expect(swapped.target.isEmpty, isTrue);
-    });
-
-    test('leaves untouched sets alone for another device', () async {
-      await f.seedTemplate([row('Bench', '1')]);
-      final id = await f.sessions.startFromTemplate(f.templateId);
-      await f.db
-          .update(f.db.setEntries)
-          .write(SetEntriesCompanion(updatedAt: Value(DateTime(2020))));
-      await f.sessions.swapExercise(
-        (await grid(id)).single.exercise.id,
-        displayName: 'Dumbbell Press',
-        loadKind: LoadKind.externalWeight,
-        isUnilateral: false,
-      );
-      // A newer blank row would win over a set logged on the other device.
-      expect(
-        (await grid(id)).single.sets.map((s) => s.updatedAt),
-        everyElement(DateTime(2020)),
-      );
     });
 
     test('a hold last logged with a rep load kind stays a hold', () async {

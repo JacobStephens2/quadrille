@@ -150,6 +150,30 @@ class WorkoutRows {
     required Set<String> setIds,
   }) => _stampSessionWork(exerciseIds, setIds, deleted: false);
 
+  /// A completed set never stays under an exercise another device left out.
+  Future<void> reviveLoggedExercises() async {
+    final e = _db.sessionExercises, s = _db.setEntries, w = _db.workoutSessions;
+    final logged = _db.selectOnly(s)
+      ..addColumns([s.sessionExerciseId])
+      ..where(s.deletedAt.isNull() & s.status.equalsValue(SetStatus.completed));
+    final live = _db.selectOnly(w)
+      ..addColumns([w.id])
+      ..where(w.deletedAt.isNull());
+    final gone =
+        await (_db.select(e)..where(
+              (e) =>
+                  e.deletedAt.isNotNull() &
+                  e.id.isInQuery(logged) &
+                  e.sessionId.isInQuery(live),
+            ))
+            .get();
+    if (gone.isEmpty) return;
+    await restoreSessionWork(
+      exerciseIds: {for (final e in gone) e.id},
+      setIds: const {},
+    );
+  }
+
   Future<void> _stampSessionWork(
     Set<String> exerciseIds,
     Set<String> setIds, {

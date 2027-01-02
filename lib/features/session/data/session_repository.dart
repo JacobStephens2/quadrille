@@ -290,11 +290,13 @@ class SessionRepository {
     return row.canAdjust ? (exercise: exercise, rows: rows) : null;
   }
 
-  /// Replaces an unstarted exercise in this session's snapshot only. Its sets
-  /// and place stay, and so do its rep target and rest unless the replacement
-  /// brings its own; a superset always keeps its rests. It stops referring to the template row, so the
-  /// replacement's numbers never appear as that row's history and the planned
-  /// exercise counts as missed. Returns false when it can no longer be swapped.
+  /// Replaces an unstarted exercise in this session only. The replacement is a
+  /// new row with fresh sets in the same place, never the old row renamed: a
+  /// set that another device logged on the old one must not end up under the
+  /// new name. It keeps the rep target and rest unless it brings its own; a
+  /// superset always keeps its rests. It does not refer to the template row, so
+  /// its numbers never appear as that row's history and the planned exercise
+  /// counts as missed. Returns false when it can no longer be swapped.
   Future<bool> swapExercise(
     String sessionExerciseId, {
     required String displayName,
@@ -319,55 +321,60 @@ class SessionRepository {
         timed &&
         exercise.isDurationBased &&
         exercise.durationMinSeconds != null;
-    await (_db.update(
-      _db.sessionExercises,
-    )..where((e) => e.id.equals(sessionExerciseId))).write(
-      SessionExercisesCompanion(
-        sourceTemplateExerciseId: const Value(null),
-        displayName: Value(displayName),
-        loadKind: Value(loadKind),
-        isUnilateral: Value(isUnilateral),
-        uses45LbBarbell: Value(uses45LbBarbell),
-        plannedNotes: const Value(null),
-        repMin: keepsReps
-            ? const Value.absent()
-            : Value(bringsReps ? repMin : null),
-        repMax: keepsReps
-            ? const Value.absent()
-            : Value(bringsReps ? repMax : null),
-        plannedRestSeconds: restSeconds == null || exercise.supersetGroup != null
-            ? const Value.absent()
-            : Value(restSeconds),
-        durationMinSeconds: keepsHold
-            ? const Value.absent()
-            : Value(holdMinSeconds),
-        durationMaxSeconds: keepsHold
-            ? const Value.absent()
-            : Value(holdMaxSeconds),
-        updatedAt: Value(now),
-      ),
+    final oldSets = target.rows
+        .firstWhere((row) => row.exercise.id == sessionExerciseId)
+        .sets;
+    await _workoutRows.removeSessionWork(
+      exerciseIds: {sessionExerciseId},
+      setIds: {for (final set in oldSets) set.id},
     );
-    // Skipped sets may hold the replaced exercise's weight. Untouched ones keep
-    // their timestamp, so they never win over a set logged on another device.
-    await (_db.update(_db.setEntries)..where(
-          (s) =>
-              s.sessionExerciseId.equals(sessionExerciseId) &
-              s.status.equalsValue(SetStatus.pending).not() &
-              s.deletedAt.isNull(),
-        ))
-        .write(
-          SetEntriesCompanion(
-            status: const Value(SetStatus.pending),
-            weight: const Value(null),
-            reps: const Value(null),
-            leftReps: const Value(null),
-            rightReps: const Value(null),
-            rpe: const Value(null),
-            partials: const Value(null),
-            notes: const Value(null),
-            updatedAt: Value(now),
+    final id = newId();
+    await _db
+        .into(_db.sessionExercises)
+        .insert(
+          SessionExercisesCompanion.insert(
+            id: id,
+            sessionId: exercise.sessionId,
+            displayName: displayName,
+            orderLabel: exercise.orderLabel,
+            sortIndex: exercise.sortIndex,
+            supersetGroup: Value(exercise.supersetGroup),
+            plannedSets: Value(exercise.plannedSets),
+            repMin: Value(keepsReps ? exercise.repMin : (bringsReps ? repMin : null)),
+            repMax: Value(keepsReps ? exercise.repMax : (bringsReps ? repMax : null)),
+            durationMinSeconds: Value(
+              keepsHold ? exercise.durationMinSeconds : holdMinSeconds,
+            ),
+            durationMaxSeconds: Value(
+              keepsHold ? exercise.durationMaxSeconds : holdMaxSeconds,
+            ),
+            plannedRestSeconds: Value(
+              restSeconds == null || exercise.supersetGroup != null
+                  ? exercise.plannedRestSeconds
+                  : restSeconds,
+            ),
+            sessionNotes: Value(exercise.sessionNotes),
+            isUnilateral: Value(isUnilateral),
+            loadKind: Value(loadKind),
+            uses45LbBarbell: Value(uses45LbBarbell),
+            createdAt: now,
+            updatedAt: now,
           ),
         );
+    for (final set in oldSets) {
+      await _db
+          .into(_db.setEntries)
+          .insert(
+            SetEntriesCompanion.insert(
+              id: newId(),
+              sessionExerciseId: id,
+              setNumber: set.setNumber,
+              weightUnit: Value(set.weightUnit),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+    }
     return true;
   });
 

@@ -205,8 +205,8 @@ class LogSharingCoordinator {
       if ((await SyncJournal(owner.database).read()).paused) return;
       final rows = await readSharedLogRows(owner.database);
       if (!rows.covers(status.workouts)) return;
+      // Empty once every workout is deleted, which empties the shared copy too.
       final log = buildSharedLog(rows);
-      if ((log['workouts'] as List).isEmpty) return;
       final updated = await _put(owner, latest, log, agreed: false);
       _check(owner, latest);
       _publish(owner, updated);

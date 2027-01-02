@@ -340,7 +340,15 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
       ),
       exerciseName: row.exercise.displayName,
     );
-    if (swapped) _setBusy(row.exercise.id, false);
+    if (!swapped || !mounted) return;
+    _setBusy(row.exercise.id, false);
+    // What "Fit what's left" took from the replaced exercise cannot return.
+    final trim = _fitted?.refit.trim;
+    if (trim != null &&
+        (trim.affectedExerciseIds.contains(row.exercise.id) ||
+            trim.rests.containsKey(row.exercise.id))) {
+      setState(() => _fitted = null);
+    }
   }
 
   Future<void> _postpone(

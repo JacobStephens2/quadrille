@@ -154,10 +154,10 @@ class SharedLogTest(postgres.PostgresTest):
         codes = [self.put().status_code for _ in range(31)]
         self.assertEqual(codes[29:], [200, 429])
 
-    def test_empty_refresh_keeps_the_log(self):
+    def test_deleting_every_workout_empties_the_log(self):
         self.put()
         self.put(log(), consent=None)
-        self.assertEqual(self.stored(), {self.a: log(workout())})
+        self.assertEqual(self.stored(), {self.a: log()})
 
     def test_export_includes_and_account_deletion_removes_the_log(self):
         self.put()

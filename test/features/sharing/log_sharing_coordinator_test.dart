@@ -162,11 +162,19 @@ void main() {
       expect(f.shared['a'], 1);
     });
 
-    test('never sends an empty log', () async {
+    test('deleting every workout empties the shared log', () async {
       f.shared['a'] = 2;
       await f.a
           .update(f.a.workoutSessions)
           .write(WorkoutSessionsCompanion(deletedAt: Value(DateTime.now())));
+      await sharing.refreshAfterFinish();
+      expect(f.methods, ['GET', 'PUT']);
+      expect((body(f.puts.single)['log'] as Map)['workouts'], isEmpty);
+    });
+
+    test('a device without the history never empties it', () async {
+      f.shared['a'] = 2;
+      await f.a.delete(f.a.workoutSessions).go();
       await sharing.refreshAfterFinish();
       expect(f.methods, ['GET']);
     });

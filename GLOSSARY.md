@@ -219,8 +219,9 @@ reports by weekday and hour; they do not estimate occupancy or quiet times.
 Swapping an exercise of the active workout for another catalog exercise, or
 moving it behind the next unfinished one ("Do it later"), while none of its
 sets is completed. It changes only that session's snapshot, within the Local
-profile generation captured when the interaction opens. A swapped exercise no
-longer refers to its template row, so its history follows its new name and the
+profile generation captured when the interaction opens. The replacement is a new
+Session exercise, so a set another device logged on the old one stays with the
+old one. It does not refer to the template row, so its history follows its new name and the
 planned exercise counts as missed.
 
 ## Workout refit
