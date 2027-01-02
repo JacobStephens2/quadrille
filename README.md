@@ -2,6 +2,8 @@
 
 > The workout sheet that times your rest.
 
+[Explore Quadrille](https://quadrille.app/about/) · [Open the web app](https://quadrille.app/) · [Get the Android APK](https://github.com/JacobStephens2/quadrille/releases/latest)
+
 Quadrille is a local-first, cross-platform weightlifting tracker built in Flutter/Dart.
 It digitizes the paper "quadrille grid" workflow: reusable Push/Pull/Legs templates,
 ordered exercises (with superset groups), per-exercise rest intervals, and a
@@ -118,6 +120,9 @@ backend can use durable OPFS-backed SQLite. To rebuild and publish:
 ```sh
 ./tool/deploy_web.sh
 ```
+
+The same build publishes the [product page and interactive demo](docs/marketing.md)
+from `web/about/` at [quadrille.app/about/](https://quadrille.app/about/).
 
 ### Android releases
 
