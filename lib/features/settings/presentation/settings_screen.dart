@@ -10,6 +10,7 @@ import '../../../core/domain/enums.dart';
 import '../../auth/auth_controller.dart';
 import '../../auth/data/auth_api.dart';
 import '../../backup/backup_transfer.dart';
+import '../../sharing/presentation/log_sharing_tile.dart';
 import '../../sync/sync_coordinator.dart';
 import '../../sync/sync_journal.dart';
 import '../settings_providers.dart';
@@ -333,6 +334,7 @@ class _AccountSection extends ConsumerWidget {
                   ),
                 ),
               ],
+              const LogSharingTile(),
             ],
           ],
         );

@@ -265,6 +265,16 @@ class SyncCoordinator {
   Future<void> pushAfterFinish() => _automatic(upload: true);
 
   Future<void> pullOnLaunch() => _automatic(upload: false);
+
+  /// Completes, without error, once no sync is under way or waiting.
+  Future<void> settled() async {
+    while (_owner != null) {
+      final owner = _owner!;
+      final tail = owner.tail;
+      await tail;
+      if (identical(_owner, owner) && identical(owner.tail, tail)) return;
+    }
+  }
 }
 
 final syncCoordinatorProvider = Provider<SyncCoordinator>(SyncCoordinator.new);

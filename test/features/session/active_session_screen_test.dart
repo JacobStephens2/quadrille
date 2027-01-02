@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/core/database/database.dart';
 import 'package:quadrille/core/domain/rep_target.dart';
+import 'package:quadrille/core/formatting/compact_number.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/notifications/notification_service.dart';
 import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/features/auth/auth_controller.dart';
+import 'package:quadrille/features/coach/coach_providers.dart';
 import 'package:quadrille/features/session/data/session_repository.dart';
 import 'package:quadrille/features/session/presentation/active_session_screen.dart';
 import 'package:quadrille/features/session/presentation/session_exercise_card.dart';
@@ -306,6 +308,10 @@ void main() {
                 notificationServiceProvider.overrideWithValue(_Notifications()),
                 watchServiceProvider.overrideWithValue(_Watch()),
                 authControllerProvider.overrideWith(_LocalAuth.new),
+                // A week after the earlier workout, so no break to ease back from.
+                coachNowProvider.overrideWithValue(
+                  () => DateTime(2025, 8, 22, 12),
+                ),
               ],
               child: MaterialApp(
                 home: ActiveSessionScreen(sessionId: sessionId),
@@ -330,12 +336,28 @@ void main() {
           expect(datedSummary, findsNWidgets(2));
           expect(badge, ready ? findsNWidgets(2) : findsNothing);
           final weight = find.widgetWithText(TextField, 'Weight (lb)');
-          expect(tester.widget<TextField>(weight).controller!.text, '70');
-          final reps = find.widgetWithText(
-            TextField,
-            unilateral ? 'Left reps' : 'Reps',
+          // The coach's first choice prefills weight and reps, on both sides.
+          final set = (await tester.runAsync(
+            () => sessions.readGrid(sessionId),
+          ))!.single.sets.first;
+          final choice = ProviderScope.containerOf(
+            tester.element(find.byType(ActiveSessionScreen)),
+          ).read(
+            nextSetChoicesProvider((sessionId: sessionId, setId: set.id)),
+          ).first;
+          expect(
+            tester.widget<TextField>(weight).controller!.text,
+            compactNumber(choice.weight!),
           );
-          expect(tester.widget<TextField>(reps).controller!.text, isEmpty);
+          for (final label in unilateral
+              ? ['Left reps', 'Right reps']
+              : ['Reps']) {
+            final reps = find.widgetWithText(TextField, label);
+            expect(
+              tester.widget<TextField>(reps).controller!.text,
+              '${choice.reps}',
+            );
+          }
           // The suggestion is only an input default; opening the sheet writes nothing.
           await tester.runAsync(() async {
             expect(

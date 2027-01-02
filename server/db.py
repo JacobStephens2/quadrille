@@ -146,6 +146,21 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS user_push_subscribe_tickets_user_idx "
             "ON user_push_subscribe_tickets(user_id)"
         )
+        # A row exists only while its user is sharing. share_id stands in for
+        # the account in every report.
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS shared_workout_logs (
+                user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                share_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+                consent_version INTEGER NOT NULL,
+                consented_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                workouts INTEGER NOT NULL,
+                log JSONB NOT NULL
+            )
+            """
+        )
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS rate_limit_events (

@@ -199,4 +199,60 @@ void main() {
       throwsA(isA<AuthException>()),
     );
   });
+
+  group('log sharing', () {
+    late http.Request captured;
+    AuthApi answering(int status, Object body) => AuthApi(
+      baseUrl: base,
+      client: MockClient((req) async {
+        captured = req;
+        return http.Response(jsonEncode(body), status);
+      }),
+    );
+    const sharing = {
+      'available': true,
+      'sharing': true,
+      'sharedAt': '2026-12-01T10:00:00+00:00',
+      'updatedAt': '2026-12-02T10:00:00+00:00',
+      'workouts': 12,
+    };
+
+    test('reads, sends and deletes for the expected account', () async {
+      final api = answering(200, sharing);
+      final calls = {
+        'GET': () => api.getLogSharing(bearer: 'tok', expectedAccount: 'u1'),
+        'PUT': () => api.putLogSharing(
+          {'consent': null, 'log': <String, dynamic>{}},
+          bearer: 'tok',
+          expectedAccount: 'u1',
+        ),
+        'DELETE': () =>
+            api.deleteLogSharing(bearer: 'tok', expectedAccount: 'u1'),
+      };
+      for (final MapEntry(key: method, value: call) in calls.entries) {
+        final status = await call();
+        expect(captured.method, method);
+        expect(captured.url.toString(), '$base/research/log');
+        expect(captured.headers['X-Quadrille-Expected-Account'], 'u1');
+        expect(captured.headers['Authorization'], 'Bearer tok');
+        expect(status.sharing, isTrue);
+        expect(status.sharedAt, DateTime.utc(2026, 12, 1, 10));
+        expect(status.workouts, 12);
+      }
+    });
+
+    test('an old server is not available, and cannot start or stop', () async {
+      final api = answering(404, {'detail': 'Not Found'});
+      final status = await api.getLogSharing(expectedAccount: 'u1');
+      expect([status.available, status.sharing], [false, false]);
+      final missing = throwsA(
+        isA<AuthException>().having((e) => e.statusCode, 'statusCode', 404),
+      );
+      await expectLater(
+        api.putLogSharing({}, expectedAccount: 'u1'),
+        missing,
+      );
+      await expectLater(api.deleteLogSharing(expectedAccount: 'u1'), missing);
+    });
+  });
 }

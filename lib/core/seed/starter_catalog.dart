@@ -39,6 +39,10 @@ const _starter = <(String, ExerciseCategory, int, LoadKind)>[
   ('Cable Crunch', ExerciseCategory.core, 90, LoadKind.externalWeight),
 ];
 
+/// The starter names and categories, the same for everyone who installs the app.
+Iterable<({String name, ExerciseCategory category})> get starterExercises =>
+    _starter.map((row) => (name: row.$1, category: row.$2));
+
 /// Inserts the starter catalog only when the exercises table is empty, so it
 /// runs exactly once and never duplicates or overwrites user edits.
 Future<void> seedStarterDataIfEmpty(QuadrilleDatabase db) async {

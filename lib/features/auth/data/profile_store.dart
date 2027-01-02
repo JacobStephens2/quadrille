@@ -20,4 +20,15 @@ class ProfileStore {
     if (kIsWeb) return;
     await _storage.write(key: _key, value: profileName);
   }
+
+  static String _askedKey(String profileName) =>
+      'quadrille_log_sharing_asked_$profileName';
+
+  /// Whether this device already asked [profileName] about log sharing. Unlike
+  /// the active profile, this is kept on web too: nothing else remembers it.
+  Future<bool> readLogSharingAsked(String profileName) async =>
+      await _storage.read(key: _askedKey(profileName)) != null;
+
+  Future<void> writeLogSharingAsked(String profileName) =>
+      _storage.write(key: _askedKey(profileName), value: 'yes');
 }

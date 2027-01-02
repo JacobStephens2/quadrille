@@ -36,6 +36,35 @@ class RemoteSyncState {
   final Map<String, dynamic>? payload;
 }
 
+/// What the server says about this account's shared workout log.
+class LogSharingStatus {
+  const LogSharingStatus({
+    required this.available,
+    required this.sharing,
+    this.sharedAt,
+    this.updatedAt,
+    this.workouts = 0,
+  });
+
+  /// An old server, or one whose owner has not switched sharing on.
+  static const unavailable = LogSharingStatus(available: false, sharing: false);
+
+  final bool available;
+  final bool sharing;
+  final DateTime? sharedAt;
+  final DateTime? updatedAt;
+  final int workouts;
+
+  factory LogSharingStatus.fromJson(Map<String, dynamic> json) =>
+      LogSharingStatus(
+        available: json['available'] == true,
+        sharing: json['sharing'] == true,
+        sharedAt: DateTime.tryParse('${json['sharedAt']}'),
+        updatedAt: DateTime.tryParse('${json['updatedAt']}'),
+        workouts: (json['workouts'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class AuthException implements Exception {
   const AuthException(this.message, {this.statusCode});
   final String message;
@@ -235,5 +264,59 @@ class AuthApi {
       onMerged?.call(merged);
     }
     return (json['revision'] as num).toInt();
+  }
+
+  // ---- opt-in log sharing ----
+
+  LogSharingStatus _logSharing(http.Response r) {
+    if (r.statusCode != 200) _fail(r);
+    return LogSharingStatus.fromJson(
+      jsonDecode(r.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// A server without this endpoint reads as not available.
+  Future<LogSharingStatus> getLogSharing({
+    required String expectedAccount,
+    String? bearer,
+  }) async {
+    final r = await _send(
+      () => _client.get(
+        _u('/research/log'),
+        headers: _syncHeaders(bearer, expectedAccount),
+      ),
+    );
+    if (r.statusCode == 404) return LogSharingStatus.unavailable;
+    return _logSharing(r);
+  }
+
+  /// Starts sharing when [body] holds consent, else updates an existing share.
+  Future<LogSharingStatus> putLogSharing(
+    Map<String, dynamic> body, {
+    required String expectedAccount,
+    String? bearer,
+  }) async {
+    final r = await _send(
+      () => _client.put(
+        _u('/research/log'),
+        headers: _syncHeaders(bearer, expectedAccount),
+        body: jsonEncode(body),
+      ),
+    );
+    return _logSharing(r);
+  }
+
+  /// Stops sharing and deletes the shared copy.
+  Future<LogSharingStatus> deleteLogSharing({
+    required String expectedAccount,
+    String? bearer,
+  }) async {
+    final r = await _send(
+      () => _client.delete(
+        _u('/research/log'),
+        headers: _syncHeaders(bearer, expectedAccount),
+      ),
+    );
+    return _logSharing(r);
   }
 }

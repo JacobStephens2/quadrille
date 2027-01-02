@@ -71,6 +71,19 @@ account last agreed on it. Both versions remain available for the
 The **Account owner**'s decision to reconcile the **Workout rows** restored
 from a backup with those already in the account and resume **Account sync**.
 
+## Log sharing
+
+Someone's own choice to let Quadrille use a copy of their workout log to measure
+and improve the coach's suggestions. The server's record for a verified account
+is the only consent; the app keeps none. The log is made from eligible Set
+entries and planned exercises in finished workouts, with names outside the
+starter catalog numbered and without notes, pain, partial reps, dates or ids.
+It is sent when someone agrees, and afterwards, once any Account sync has
+finished, only if the server has just said that this account shares. A device
+that knows fewer workouts than are shared never replaces them. One action keeps
+its owner like Account sync does, and a start or stop makes earlier work
+obsolete. Stopping deletes the shared copy. It is separate from Account sync.
+
 ## Workout rows
 
 The Local profile records for Exercises, workout templates, workout sessions,
@@ -131,6 +144,22 @@ Creating a workout by snapshotting a reusable template within its invoking
 Local profile generation. Duplicate requests for the same template share only
 the pending start; retirement makes its result obsolete.
 
+## Workout plan
+
+Today's version of a template, fitted to the time the lifter has: exercises in
+the order to do them, with set counts and superset groups, and the ones left
+out. It is made from the template, earlier misses and the lifter's own pace,
+and is never stored. Session starting may snapshot only a plan's exercises,
+relabelled in planned order; the template never changes. Starting without a
+plan snapshots the full template.
+
+## Missed exercise
+
+A template exercise with no eligible Set entry in a completed workout of its
+template, whether skipped, swapped or left out by a Workout plan. Misses in a
+row count back from the latest such workout that has any eligible Set entry,
+and stop at workouts older than the exercise row.
+
 ## Workout duration
 
 The overall length of one workout session, from Session starting to Session
@@ -184,6 +213,37 @@ use when wanted. Reports belong to one Local profile and match exercise display
 names case-insensitively, like Exercise history. They retain the gym's original
 weekday/hour, survive discarded workouts, and can be undone. Busy times count
 reports by weekday and hour; they do not estimate occupancy or quiet times.
+
+## Exercise adjusting
+
+Swapping an exercise of the active workout for another catalog exercise, or
+moving it behind the next unfinished one ("Do it later"), while none of its
+sets is completed. It changes only that session's snapshot, within the Local
+profile generation captured when the interaction opens. The replacement is a new
+Session exercise, so a set another device logged on the old one stays with the
+old one. It does not refer to the template row, so its history follows its new name and the
+planned exercise counts as missed.
+
+## Workout refit
+
+"Fit what's left": taking sets and exercises that are still pending out of the
+active workout so that it ends within the time the lifter still has, within the
+Local profile generation captured when the interaction opens. It uses the
+Workout plan's rules and the lifter's pace moved towards today's, but keeps the
+order and pairs nothing. Completed Set entries never change. What goes becomes
+tombstones, an exercise left out counts as missed, and one undo restores exactly
+those rows while the workout is active. The time limit chosen at Session
+starting is remembered only while the app runs; it decides when to offer a
+refit, which is always available from the workout's menu.
+
+## Next-set suggestion
+
+Up to three choices of weight and reps for one unlogged Set entry, best first,
+each with a plain reason. They come from eligible earlier Set entries for the
+same display name that are measured the same way (load, assistance or machine
+setting), converted to the set's unit and using the weaker side, plus the sets
+done today. Timed exercises get none. The first choice prefills the Set-entry
+draft unless the set already holds input; only the lifter logs it.
 
 ## Set-entry draft
 

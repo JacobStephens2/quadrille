@@ -5,6 +5,8 @@ import '../../../core/database/database.dart';
 import 'package:countdown_ring/countdown_ring.dart';
 import '../../../core/domain/enums.dart';
 import '../../../core/formatting/compact_number.dart';
+import '../../coach/domain/set_choice.dart';
+import '../../coach/presentation/set_choice_text.dart';
 import '../../equipment/presentation/equipment_busy_card.dart';
 import '../domain/reps_in_reserve.dart';
 import '../domain/session_grid.dart';
@@ -23,6 +25,9 @@ class SessionExerciseCard extends StatelessWidget {
     this.onTapSet,
     this.onAddSet,
     this.onStartRest,
+    this.suggestion,
+    this.onBusyChanged,
+    this.busyOffer,
   });
 
   final SessionGridRow row;
@@ -31,6 +36,15 @@ class SessionExerciseCard extends StatelessWidget {
   final void Function(SetEntry set)? onTapSet;
   final VoidCallback? onAddSet;
   final VoidCallback? onStartRest;
+
+  /// The coach's first choice for the set named by [nextSetId].
+  final SetChoice? suggestion;
+
+  /// Reports whether this exercise's equipment was just marked busy.
+  final ValueChanged<bool>? onBusyChanged;
+
+  /// What to do about busy equipment, below its report button.
+  final Widget? busyOffer;
 
   @override
   Widget build(BuildContext context) {
@@ -96,12 +110,22 @@ class SessionExerciseCard extends StatelessWidget {
             ),
             if (!readOnly && lastCompletedAt != null)
               _ExerciseRestTimer(completedAt: lastCompletedAt, rest: row.rest),
-            if (!readOnly) PreviousSessionReference(row: row),
+            if (!readOnly) PreviousSessionReference(
+                row: row,
+                showProgress: !(suggestion?.easesIn ?? false),
+              ),
+            if (!readOnly && suggestion != null)
+              for (final set in row.sets)
+                if (set.id == nextSetId)
+                  _NextSetSuggestion(set: set, choice: suggestion!),
             if (!readOnly)
               Wrap(
                 spacing: 8,
                 children: [
-                  EquipmentBusyButton(exerciseName: e.displayName),
+                  EquipmentBusyButton(
+                    exerciseName: e.displayName,
+                    onChanged: onBusyChanged,
+                  ),
                   TextButton(
                     onPressed: () => showEquipmentBusyTimes(
                       context,
@@ -111,6 +135,7 @@ class SessionExerciseCard extends StatelessWidget {
                   ),
                 ],
               ),
+            if (!readOnly) ?busyOffer,
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -139,6 +164,52 @@ class SessionExerciseCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The coach's pick for the highlighted set; tapping that set prefills it.
+class _NextSetSuggestion extends StatelessWidget {
+  const _NextSetSuggestion({required this.set, required this.choice});
+
+  final SetEntry set;
+  final SetChoice choice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.lightbulb_outline,
+            size: 16,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text:
+                        'Try ${setChoiceLabel(choice, set.weightUnit)} for '
+                        'set ${set.setNumber}',
+                    semanticsLabel:
+                        'Try ${setChoiceSpoken(choice, set.weightUnit)} for '
+                        'set ${set.setNumber}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextSpan(text: ' · ${choice.reason}'),
+                ],
+              ),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -4,11 +4,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/database/database.dart';
+import '../../coach/presentation/today_plan_sheet.dart';
 import '../../session/presentation/session_elapsed.dart';
 import '../../session/presentation/session_notes.dart';
 import '../../session/presentation/start_workout.dart';
 import '../../session/session_providers.dart';
 import '../../session/session_starting.dart';
+import '../../sharing/presentation/log_sharing_ask_card.dart';
 import '../../sync/sync_indicator.dart';
 import '../../templates/template_providers.dart';
 
@@ -34,6 +36,7 @@ class TodayScreen extends ConsumerWidget {
               ? _ResumeView(session: session)
               : _StartView(
                   onStart: (starting) => startWorkout(context, starting),
+                  onPlan: (starting) => showTodayPlan(context, starting),
                 ),
         ),
       ),
@@ -93,9 +96,10 @@ class _ResumeView extends ConsumerWidget {
 }
 
 class _StartView extends ConsumerWidget {
-  const _StartView({required this.onStart});
+  const _StartView({required this.onStart, required this.onPlan});
 
   final ValueChanged<SessionStartingHandle> onStart;
+  final ValueChanged<SessionStartingHandle> onPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -150,7 +154,10 @@ class _StartView extends ConsumerWidget {
                       key: ValueKey(t.id),
                       template: t,
                       onStart: onStart,
+                      onPlan: onPlan,
                     ),
+                  // Last, so its late arrival never moves a workout card.
+                  const LogSharingAskCard(),
                 ],
               ),
             ),
@@ -199,10 +206,12 @@ class _StartTemplateCard extends ConsumerWidget {
     super.key,
     required this.template,
     required this.onStart,
+    required this.onPlan,
   });
 
   final WorkoutTemplate template;
   final ValueChanged<SessionStartingHandle> onStart;
+  final ValueChanged<SessionStartingHandle> onPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -223,7 +232,7 @@ class _StartTemplateCard extends ConsumerWidget {
               : template.dayLabel == null
                   ? null
                   : Text(template.dayLabel!),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: PlanWorkoutButton(starting: starting, onPlan: onPlan),
           onTap: starting.isPending || !starting.isCurrent
               ? null
               : () => onStart(starting),

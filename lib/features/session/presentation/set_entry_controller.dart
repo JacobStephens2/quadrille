@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/database.dart';
 import '../../../core/domain/enums.dart';
 import '../../../core/formatting/compact_number.dart';
+import '../../coach/domain/set_choice.dart';
 import '../domain/session_grid.dart';
 import '../session_providers.dart';
 
@@ -17,16 +18,18 @@ final setEntryNowProvider = Provider<DateTime Function()>(
 /// Retain one seed per opening. Identity keeps separate openings independent.
 @immutable
 class SetEntrySeed {
-  const SetEntrySeed._(this.row, this.set, this._logging);
+  const SetEntrySeed._(this.row, this.set, this.choices, this._logging);
 
   /// Bind synchronously at the opening request, before modal construction.
   factory SetEntrySeed.open(
     ProviderContainer container, {
     required SessionGridRow row,
     required SetEntry set,
+    List<SetChoice> choices = const [],
   }) => SetEntrySeed._(
     row,
     set,
+    choices,
     container
         .read(sessionSetControllerProvider(row.exercise.sessionId).notifier)
         .bind(exercise: row.exercise, set: set),
@@ -34,7 +37,15 @@ class SetEntrySeed {
 
   final SessionGridRow row;
   final SetEntry set;
+
+  /// The coach's choices at the opening, best first. The first one prefills
+  /// the draft, so callers pass none for a set that already holds input.
+  final List<SetChoice> choices;
   final SetLoggingHandle _logging;
+
+  /// Whether left and right reps are entered separately.
+  bool get recordsBothSides =>
+      row.exercise.isUnilateral && !row.isDurationBased;
 }
 
 @immutable
@@ -51,7 +62,7 @@ class SetEntryDraft {
 
   factory SetEntryDraft.fromSeed(SetEntrySeed seed) {
     final weight = seed.row.prefillWeightFor(seed.set);
-    return SetEntryDraft(
+    final draft = SetEntryDraft(
       weight: weight == null ? '' : compactNumber(weight),
       reps:
           (seed.row.isDurationBased
@@ -65,6 +76,10 @@ class SetEntryDraft {
       rpe: seed.set.rpe,
       partials: seed.set.partials,
     );
+    final choice = seed.choices.firstOrNull;
+    return choice == null
+        ? draft
+        : draft.withChoice(choice, bothSides: seed.recordsBothSides);
   }
 
   final String weight;
@@ -76,6 +91,36 @@ class SetEntryDraft {
   final String notes;
   final double? rpe;
   final int? partials;
+
+  /// Fills in a choice's weight and reps, on both sides when each is recorded.
+  /// A choice without a weight keeps the entered one.
+  SetEntryDraft withChoice(SetChoice choice, {required bool bothSides}) {
+    final reps = '${choice.reps}';
+    return copyWith(
+      weight: _choiceWeight(choice),
+      reps: bothSides ? null : reps,
+      leftReps: bothSides ? reps : null,
+      rightReps: bothSides ? reps : null,
+    );
+  }
+
+  bool matchesChoice(SetChoice choice, {required bool bothSides}) {
+    final filled = withChoice(choice, bothSides: bothSides);
+    return filled.weight == weight &&
+        matchesReps(choice, bothSides: bothSides);
+  }
+
+  bool matchesReps(SetChoice choice, {required bool bothSides}) {
+    final filled = withChoice(choice, bothSides: bothSides);
+    return filled.reps == reps &&
+        filled.leftReps == leftReps &&
+        filled.rightReps == rightReps;
+  }
+
+  static String? _choiceWeight(SetChoice choice) => switch (choice.weight) {
+    null => null,
+    final weight => compactNumber(weight),
+  };
 
   SetEntryDraft copyWith({
     String? weight,
@@ -224,6 +269,11 @@ class SetEntryController extends Notifier<SetEntryState> {
     );
   }
 
+  /// Fills in one of the opening's choices. Logging stays a separate action.
+  void choose(SetChoice choice) => updateDraft(
+    state.draft.withChoice(choice, bothSides: seed.recordsBothSides),
+  );
+
   void setAutoLog(bool value) {
     if (!_canAct) return;
     state = state.copyWith(autoLog: value);
@@ -310,6 +360,14 @@ class SetEntryController extends Notifier<SetEntryState> {
   Future<void> _submit(SetStatus status) async {
     if (!_canAct) return;
     final draft = state.draft;
+    // Skipping with suggested reps must not record reps nobody did, even when
+    // the weight was changed.
+    final suggestedOnly =
+        status == SetStatus.skipped &&
+        seed.choices.any(
+          (choice) => draft.matchesReps(choice, bothSides: seed.recordsBothSides),
+        );
+    int? reps(String text) => suggestedOnly ? null : int.tryParse(text.trim());
     _cancelHold();
     state = state.copyWith(
       submission: EntrySubmission.pending,
@@ -320,9 +378,9 @@ class SetEntryController extends Notifier<SetEntryState> {
       final result = await seed._logging.save(
         status: status,
         weight: double.tryParse(draft.weight.trim()),
-        reps: int.tryParse(draft.reps.trim()),
-        leftReps: int.tryParse(draft.leftReps.trim()),
-        rightReps: int.tryParse(draft.rightReps.trim()),
+        reps: reps(draft.reps),
+        leftReps: reps(draft.leftReps),
+        rightReps: reps(draft.rightReps),
         rpe: draft.rpe,
         partials: draft.partials,
         notes: draft.notes.trim().isEmpty ? null : draft.notes.trim(),

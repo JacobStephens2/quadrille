@@ -17,6 +17,20 @@ reliable rest timer that buzzes your wrist when it's time for the next set.
 | iOS | in progress (App Store signing wired) | Flutter |
 | watchOS | in progress | native SwiftUI companion via WatchConnectivity |
 
+## Coach
+
+All on the device, with no signal needed:
+
+- **Next set.** Each set opens with a suggested weight and reps, a short reason, and
+  up to two one-tap alternatives. Nothing is logged until you log it.
+- **Fit to your time.** Say how long you have and see today's plan before starting: what
+  moved up because you missed it, what is shortened or paired, and what is left out.
+- **Fit what's left.** Running late? Say how much longer you have during the workout, see
+  what stays, and undo it if you change your mind. Sets you have done are never touched.
+- **Busy equipment.** Swap an exercise for this workout only, or do it after the next one.
+- **Log sharing.** Optional and off by default: share your workout log to help measure and
+  improve these suggestions, see exactly what is sent, and stop and delete it at any time.
+
 ## Connect an agent
 
 Install the [Quadrille skill](skills/quadrille/SKILL.md) with the

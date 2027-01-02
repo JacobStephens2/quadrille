@@ -188,6 +188,12 @@ class SessionSetController extends Notifier<SetEntry?> {
       if (owner.isCurrent) state = logged;
     });
   }
+
+  /// Drops the last action when it belongs to an exercise that was swapped or
+  /// moved, so the recommendation follows the latest completed set instead.
+  void forget(String sessionExerciseId) {
+    if (state?.sessionExerciseId == sessionExerciseId) state = null;
+  }
 }
 
 final sessionSetControllerProvider =

@@ -10,6 +10,8 @@ import '../features/auth/presentation/reset_password_screen.dart';
 import '../features/auth/presentation/verify_email_screen.dart';
 import '../features/session/presentation/active_session_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/sharing/presentation/log_sharing_screen.dart';
+import '../features/sharing/presentation/shared_log_preview_screen.dart';
 import '../features/templates/presentation/template_detail_screen.dart';
 import '../features/templates/presentation/templates_screen.dart';
 import '../features/today/presentation/today_screen.dart';
@@ -55,6 +57,16 @@ GoRouter createRouter() {
         path: '/reset-password',
         builder: (context, state) =>
             ResetPasswordScreen(token: state.uri.queryParameters['token'] ?? ''),
+      ),
+      GoRoute(
+        path: '/share-log',
+        builder: (_, _) => const LogSharingScreen(),
+        routes: [
+          GoRoute(
+            path: 'preview',
+            builder: (_, _) => const SharedLogPreviewScreen(),
+          ),
+        ],
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>

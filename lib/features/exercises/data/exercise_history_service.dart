@@ -17,7 +17,7 @@ class ExerciseHistoryService {
   ExerciseHistory _fromEntries(List<CompletedSetEntry> entries) {
     // Dart maps preserve insertion order from the sorted joined rows.
     final bySession = <String, ExerciseHistorySession>{};
-    for (final (workout: session, entry: set) in entries) {
+    for (final (workout: session, exercise: _, entry: set) in entries) {
       final existing = bySession[session.id];
       if (existing == null) {
         bySession[session.id] = ExerciseHistorySession(

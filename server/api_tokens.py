@@ -8,7 +8,7 @@ from db import db_cursor
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from security import hash_token, new_opaque_token
-from sync_user import _require_verified, require_expected_account
+from sync_user import require_verified, require_expected_account
 
 router = APIRouter(prefix="/account/api-tokens", tags=["API token management"])
 PREFIX = "quad_"
@@ -23,7 +23,7 @@ class CreateToken(BaseModel):
 
 
 def owner(user: dict, expected: str, response: Response) -> str:
-    _require_verified(user)
+    require_verified(user)
     require_expected_account(user, expected)
     response.headers["Cache-Control"] = "no-store"
     return user["user_id"]

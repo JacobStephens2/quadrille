@@ -136,6 +136,70 @@ class WorkoutRows {
     await (_db.update(table)..where((_) => liveTarget)).write(tombstone(stamp));
   });
 
+  /// Tombstones exercises and Set entries of one workout in the caller's
+  /// transaction.
+  Future<void> removeSessionWork({
+    required Set<String> exerciseIds,
+    required Set<String> setIds,
+  }) => _stampSessionWork(exerciseIds, setIds, deleted: true);
+
+  /// Brings back what [removeSessionWork] tombstoned, in the caller's
+  /// transaction. The newer stamp also wins over tombstones already synced.
+  Future<void> restoreSessionWork({
+    required Set<String> exerciseIds,
+    required Set<String> setIds,
+  }) => _stampSessionWork(exerciseIds, setIds, deleted: false);
+
+  /// A completed set never stays under an exercise another device left out.
+  Future<void> reviveLoggedExercises() async {
+    final e = _db.sessionExercises, s = _db.setEntries, w = _db.workoutSessions;
+    final logged = _db.selectOnly(s)
+      ..addColumns([s.sessionExerciseId])
+      ..where(s.deletedAt.isNull() & s.status.equalsValue(SetStatus.completed));
+    final live = _db.selectOnly(w)
+      ..addColumns([w.id])
+      ..where(w.deletedAt.isNull());
+    final gone =
+        await (_db.select(e)..where(
+              (e) =>
+                  e.deletedAt.isNotNull() &
+                  e.id.isInQuery(logged) &
+                  e.sessionId.isInQuery(live),
+            ))
+            .get();
+    if (gone.isEmpty) return;
+    await restoreSessionWork(
+      exerciseIds: {for (final e in gone) e.id},
+      setIds: const {},
+    );
+  }
+
+  Future<void> _stampSessionWork(
+    Set<String> exerciseIds,
+    Set<String> setIds, {
+    required bool deleted,
+  }) async {
+    final exercises = await (_db.select(
+      _db.sessionExercises,
+    )..where((e) => e.id.isIn(exerciseIds))).get();
+    final sets = await (_db.select(
+      _db.setEntries,
+    )..where((s) => s.id.isIn(setIds))).get();
+    final stamp = _deletionStamp([
+      for (final e in exercises) ...[e.updatedAt, e.deletedAt],
+      for (final s in sets) ...[s.updatedAt, s.deletedAt],
+    ]);
+    final deletedAt = deleted ? stamp : const Value<DateTime?>(null);
+    await (_db.update(
+      _db.sessionExercises,
+    )..where((e) => e.id.isIn(exerciseIds))).write(
+      SessionExercisesCompanion(updatedAt: stamp, deletedAt: deletedAt),
+    );
+    await (_db.update(_db.setEntries)..where((s) => s.id.isIn(setIds))).write(
+      SetEntriesCompanion(updatedAt: stamp, deletedAt: deletedAt),
+    );
+  }
+
   Future<bool> deleteSession(
     String sessionId, {
     required SessionStatus requiredStatus,

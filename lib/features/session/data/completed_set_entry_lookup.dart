@@ -4,7 +4,11 @@ import '../../../core/database/database.dart';
 import '../../../core/domain/enums.dart';
 import '../domain/previous_session_exercise.dart';
 
-typedef CompletedSetEntry = ({WorkoutSession workout, SetEntry entry});
+typedef CompletedSetEntry = ({
+  WorkoutSession workout,
+  SessionExercise exercise,
+  SetEntry entry,
+});
 
 typedef _PreviousPerformance = ({
   DateTime completedAt,
@@ -59,8 +63,130 @@ class CompletedSetEntryLookup {
         OrderingTerm.asc(entries.id),
       ]);
     return query.map((row) {
-      return (workout: row.readTable(workouts), entry: row.readTable(entries));
+      return (
+        workout: row.readTable(workouts),
+        exercise: row.readTable(exercises),
+        entry: row.readTable(entries),
+      );
     }).get();
+  }
+
+  /// Like [watchForName], but silent while only unfinished workouts change,
+  /// so logging a set does not read this name's whole history again.
+  Stream<List<CompletedSetEntry>> watchFinishedForName(String displayName) {
+    final workouts = _db.workoutSessions;
+    final exercises = _db.sessionExercises;
+    final entries = _db.setEntries;
+    final count = countAll();
+    final sums = [
+      workouts.updatedAt.unixepoch.sum(),
+      exercises.updatedAt.unixepoch.sum(),
+      entries.updatedAt.unixepoch.sum(),
+    ];
+    final revision = _db.selectOnly(entries).join([
+      innerJoin(
+        exercises,
+        exercises.id.equalsExp(entries.sessionExerciseId),
+        useColumns: false,
+      ),
+      innerJoin(
+        workouts,
+        workouts.id.equalsExp(exercises.sessionId),
+        useColumns: false,
+      ),
+    ])
+      ..addColumns([count, ...sums])
+      ..where(_isEligible);
+    return revision
+        .map(
+          (row) => [row.read(count), for (final sum in sums) row.read(sum)]
+              .join(':'),
+        )
+        .watchSingle()
+        .distinct()
+        .asyncMap((_) => _db.transaction(() => _readForName(displayName)));
+  }
+
+  /// Eligible entries of the newest [limit] workouts that have any, newest
+  /// workout first, optionally only of workouts started from one template.
+  Future<List<List<CompletedSetEntry>>> readRecentWorkouts({
+    required int limit,
+    String? templateId,
+  }) async {
+    final workouts = _db.workoutSessions;
+    final exercises = _db.sessionExercises;
+    final entries = _db.setEntries;
+    final newest =
+        _db.selectOnly(entries).join([
+            innerJoin(
+              exercises,
+              exercises.id.equalsExp(entries.sessionExerciseId),
+              useColumns: false,
+            ),
+            innerJoin(
+              workouts,
+              workouts.id.equalsExp(exercises.sessionId),
+              useColumns: false,
+            ),
+          ])
+          ..addColumns([workouts.id])
+          ..where(_isEligible)
+          ..groupBy([workouts.id])
+          ..orderBy([
+            OrderingTerm.desc(workouts.startedAt),
+            OrderingTerm.asc(workouts.id),
+          ])
+          ..limit(limit);
+    if (templateId != null) {
+      newest.where(workouts.templateId.equals(templateId));
+    }
+    final ids = await newest.map((row) => row.read(workouts.id)!).get();
+    final query = _selectCompletedEntries()
+      ..where(workouts.id.isIn(ids))
+      ..orderBy([
+        OrderingTerm.asc(exercises.sortIndex),
+        OrderingTerm.asc(entries.setNumber),
+      ]);
+    final byWorkout = {for (final id in ids) id: <CompletedSetEntry>[]};
+    for (final row in await query.get()) {
+      final workout = row.readTable(workouts);
+      byWorkout[workout.id]!.add((
+        workout: workout,
+        exercise: row.readTable(exercises),
+        entry: row.readTable(entries),
+      ));
+    }
+    return byWorkout.values.toList();
+  }
+
+  /// The newest eligible entry for each display name, by lower-case name.
+  Future<Map<String, CompletedSetEntry>> readNewestByName(
+    Iterable<String> displayNames,
+  ) async {
+    final workouts = _db.workoutSessions;
+    final exercises = _db.sessionExercises;
+    final entries = _db.setEntries;
+    final query = _selectCompletedEntries()
+      ..where(await _matchDisplayNames(displayNames))
+      ..orderBy([
+        OrderingTerm.desc(workouts.startedAt),
+        OrderingTerm.asc(workouts.id),
+        OrderingTerm.asc(exercises.sortIndex),
+        OrderingTerm.asc(entries.setNumber),
+      ]);
+    final newest = <String, CompletedSetEntry>{};
+    for (final row in await query.get()) {
+      final exercise = row.readTable(exercises);
+      newest.putIfAbsent(
+        exercise.displayName.toLowerCase(),
+        () => (
+          workout: row.readTable(workouts),
+          exercise: exercise,
+          entry: row.readTable(entries),
+        ),
+      );
+    }
+    return newest;
   }
 
   /// Reads previous-exercise references inside the caller's Session grid
@@ -148,15 +274,17 @@ class CompletedSetEntryLookup {
     return _db.select(entries).join([
       innerJoin(exercises, exercises.id.equalsExp(entries.sessionExerciseId)),
       innerJoin(workouts, workouts.id.equalsExp(exercises.sessionId)),
-    ])..where(
-      workouts.deletedAt.isNull() &
-          workouts.status.equalsValue(SessionStatus.completed) &
-          exercises.deletedAt.isNull() &
-          entries.deletedAt.isNull() &
-          entries.status.equalsValue(SetStatus.completed) &
-          entries.completedAt.isNotNull(),
-    );
+    ])..where(_isEligible);
   }
+
+  /// The single eligibility rule for a completed Set entry.
+  Expression<bool> get _isEligible =>
+      _db.workoutSessions.deletedAt.isNull() &
+      _db.workoutSessions.status.equalsValue(SessionStatus.completed) &
+      _db.sessionExercises.deletedAt.isNull() &
+      _db.setEntries.deletedAt.isNull() &
+      _db.setEntries.status.equalsValue(SetStatus.completed) &
+      _db.setEntries.completedAt.isNotNull();
 
   Future<Expression<bool>> _matchDisplayNames(
     Iterable<String> displayNames,

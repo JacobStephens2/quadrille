@@ -237,6 +237,28 @@ class RestTimerController {
         await _project(timer, store, generation);
       });
 
+  /// Renames a running timer whose next exercise was swapped or moved, and
+  /// republishes its alerts. The deadline stays, and an elapsed one is not
+  /// announced again.
+  Future<void> retarget({
+    required String sessionExerciseId,
+    String? nextExerciseId,
+    String? label,
+  }) => _enqueueOwned((store, generation) async {
+    final timer = await store.retarget(
+      generation: generation,
+      sessionExerciseId: sessionExerciseId,
+      nextExerciseId: nextExerciseId,
+      label: label,
+    );
+    if (timer == null ||
+        !timer.endsAt.isAfter(_ref.read(restTimerNowProvider)()) ||
+        !_canPublish(store, generation)) {
+      return;
+    }
+    await _project(timer, store, generation);
+  });
+
   /// Ends the timer early and cancels its alerts.
   Future<void> skip() => _enqueueOwned((store, generation) async {
     final cleared = await store.clear(generation: generation);
