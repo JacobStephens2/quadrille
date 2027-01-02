@@ -30,6 +30,16 @@ def _send(to: str, subject: str, text: str, html: str | None = None) -> None:
         smtp.send_message(msg)
 
 
+def send_testflight_request(inbox: str, email: str) -> None:
+    _send(
+        inbox,
+        "Quadrille iOS beta request",
+        f"Someone requested a TestFlight invitation for {email} on the Quadrille website.\n\n"
+        "The address is unverified. Review the request before inviting an external "
+        "tester in App Store Connect.\n",
+    )
+
+
 def send_verification_email(to: str, token: str) -> None:
     link = f"{BASE_URL}/#/verify-email?token={token}"
     _send(

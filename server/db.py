@@ -37,6 +37,16 @@ def init_db() -> None:
         cur.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
         cur.execute("CREATE EXTENSION IF NOT EXISTS citext")
 
+        # The public beta list is independent of accounts and workout logs.
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS testflight_requests (
+                email CITEXT PRIMARY KEY,
+                requested_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
+        )
+
         # --- legacy single-account sync (kept during transition) ---
         cur.execute(
             """

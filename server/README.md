@@ -53,6 +53,26 @@ SMTP mailer: `SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`,
 stephens.page Resend key shared with other apps; stephens.page is a verified
 sending domain). Switch providers by changing env only — no code change.
 
+## TestFlight requests
+
+The public [iOS beta form](https://quadrille.app/about/#testflight) posts
+an email address to `/testflight/requests`. Each address gets one row in
+`testflight_requests`, independent of accounts. The endpoint limits requests
+to five per IP address per hour and returns the same confirmation for repeats.
+
+Set `QUADRILLE_TESTFLIGHT_INBOX` in `server/.env` and restart the service
+to receive a notification for each new address. The database keeps the list
+even if SMTP is unavailable. To review requests privately, run this query
+in the service database.
+
+```sql
+SELECT requested_at, email FROM testflight_requests ORDER BY requested_at;
+```
+
+Addresses are unverified. Review requests before inviting external testers
+through App Store Connect. The form never adds anyone to an Apple team or
+sends invitations. Remove addresses when no longer needed for the beta.
+
 ## Legacy (transition)
 
 The earlier single-account, shared-token sync (`/v1/state`) and push

@@ -10,6 +10,16 @@ The design comparisons are preserved on the local branches
 `prototype/marketing-page` and `prototype/set-entry`. The owner chose
 inline entry to keep the numbers on the paper sheet.
 
+## iOS beta requests
+
+The [TestFlight form](https://quadrille.app/about/#testflight) sends only
+the email address to `POST /api/testflight/requests` when a visitor submits.
+If JavaScript is unavailable or the server cannot confirm a request, the
+visitor can email the site owner directly. Keep that email link in sync with
+the [server notification inbox](../server/README.md#testflight-requests).
+The static preview below has no API. Test submissions against a local API
+with a disposable database and mail delivery disabled.
+
 ## Preview and publish
 
 Run this command from the repository root, then visit

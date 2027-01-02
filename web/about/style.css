@@ -113,7 +113,18 @@ h1 svg { position: absolute; bottom: -.08em; left: 0; width: 100%; height: .22em
 .actions { gap: 32px; }
 .actions a { font-size: 17px; font-weight: 700; gap: 10px; }
 .actions .button { padding: 17px 26px; gap: 26px; box-shadow: 0 3px 0 #063399; }
-.intro small { display: block; color: #526076; margin-top: 24px; font-size: 14px; }
+.invite-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 14px;
+  color: var(--blue);
+  font-size: 16px;
+  font-weight: 700;
+}
+.invite-link svg { transform: rotate(90deg); width: 1em; }
+.intro small { display: block; color: #526076; margin-top: 5px; font-size: 14px; }
 
 /* Size the stationery, handwriting and controls together as the sheet scales. */
 .desk { width: 92%; justify-self: end; position: relative; font-size: min(1.25vw, 18px); }
@@ -279,6 +290,37 @@ thead th:last-child { width: 16%; }
 article span { color: var(--blue); font: 650 31px Caveat, cursive; }
 article h2 { margin: 8px 0; font-size: clamp(24px, 2.2vw, 34px); letter-spacing: -.055em; }
 article p, .questions p { color: var(--muted); font-size: 17px; }
+#testflight {
+  border-top: 1px solid var(--edge);
+  background: #f0f4fc;
+  scroll-margin-top: 8vh;
+}
+.invite-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5vw;
+  align-items: center;
+  padding-block: 60px;
+}
+#invite-title { font-size: clamp(30px, 3vw, 44px); }
+.invite-layout p { max-width: 44ch; margin-top: 10px; color: var(--muted); }
+.invite-layout label { font-size: 15px; font-weight: 650; }
+.invite-fields { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 7px; }
+.invite-fields input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  border: 1px solid #8497af;
+  border-radius: 9px;
+  padding: 12px 15px;
+  font: inherit;
+  color: var(--ink);
+}
+.invite-fields button { flex: 1 0 auto; }
+.invite-fields button:disabled { opacity: .7; cursor: wait; }
+#invite-status:empty { margin: 0; }
+#invite-status { color: var(--pen); font-weight: 650; }
+#invite-form:not([hidden]) + #invite-status { color: #982405; }
+#invite-fallback { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
 #faq { border-top: 1px solid var(--edge); }
 .faq-layout {
   display: grid;
@@ -341,6 +383,7 @@ footer .brand { font-size: 22px; }
   .actions { justify-content: center; }
   .desk { font-size: min(2.63vw, 17px); width: 32em; justify-self: center; }
   #features { gap: 28px; max-width: 520px; padding-block: 42px; }
+  .invite-layout { grid-template-columns: 1fr; gap: 22px; max-width: 520px; padding-block: 42px; }
   article h2 { display: inline; margin-left: 14px; }
   article p { margin-top: 8px; }
   .faq-layout { padding-block: 60px; gap: 30px; }

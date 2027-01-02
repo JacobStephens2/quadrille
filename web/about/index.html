@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fcfaf3">
   <title>Quadrille — Workout log and rest timer for lifters</title>
-  <meta name="description" content="Log weights and reps, time your rest and see your personal records. Try Quadrille on the web or Android, or use the invite-only iOS beta on TestFlight.">
+  <meta name="description" content="Log weights and reps, time your rest and see your personal records. Try Quadrille on the web or Android, or request an invite to the iOS beta on TestFlight.">
   <link rel="canonical" href="https://quadrille.app/about/">
   <link rel="icon" href="/branding/icon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
@@ -21,6 +21,7 @@
   <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="demo.js" defer></script>
+  <script src="testflight.js" defer></script>
 </head>
 <body id="top">
   <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
@@ -62,9 +63,8 @@
             <a class="button" href="/">Start your log <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
             <a href="https://github.com/JacobStephens2/quadrille/releases/latest"><svg class="icon" aria-hidden="true"><use href="#android"/></svg> Android APK</a>
           </div>
-          <small>Free to use &nbsp;·&nbsp; Works offline &nbsp;·&nbsp; No account needed<br>
-            <strong>iOS beta</strong> on TestFlight by invitation
-          </small>
+          <a class="invite-link" href="#testflight">Request an iOS TestFlight invite <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+          <small>Free to use &nbsp;·&nbsp; Works offline &nbsp;·&nbsp; No account needed</small>
         </div>
 
         <section class="desk" id="demo" aria-label="Try logging a sample bench press set">
@@ -122,6 +122,27 @@
       </article>
     </section>
 
+    <section id="testflight" aria-labelledby="invite-title">
+      <div class="wrap invite-layout">
+        <div>
+          <h2 id="invite-title" class="display">Try Quadrille on iPhone</h2>
+          <p>Request a spot in the iOS beta on TestFlight. We’ll only use your email for the beta.</p>
+        </div>
+        <div>
+          <form id="invite-form" method="post" action="/api/testflight/requests" hidden>
+            <label for="invite-email">Email address</label>
+            <div class="invite-fields">
+              <input id="invite-email" type="email" name="email" autocomplete="email" autocapitalize="none"
+                spellcheck="false" maxlength="254" placeholder="you@example.com" required>
+              <button class="button" type="submit">Request invite</button>
+            </div>
+          </form>
+          <p id="invite-status" role="status" tabindex="-1"></p>
+          <a id="invite-fallback" href="mailto:jacob@stephens.page?subject=Quadrille%20iOS%20TestFlight%20request&amp;body=Please%20add%20this%20email%20address%20to%20the%20Quadrille%20iOS%20beta%20request%20list.">Request an invite by email</a>
+        </div>
+      </div>
+    </section>
+
     <section id="faq" aria-labelledby="faq-title">
       <div class="wrap faq-layout">
         <h2 class="display" id="faq-title">FAQ</h2>
@@ -136,7 +157,7 @@
           </details>
           <details>
             <summary>Can I use Quadrille on iPhone or Android?</summary>
-            <p>Yes. <a href="/">Open the web app</a> on either phone. On iPhone, the iOS beta is available by invitation through TestFlight. You can also add the web app to your Home Screen from Safari’s Share menu. On Android, install the signed APK from <a href="https://github.com/JacobStephens2/quadrille/releases/latest">GitHub Releases</a>.</p>
+            <p>Yes. <a href="/">Open the web app</a> on either phone. On iPhone, <a href="#testflight">request a TestFlight invite</a> to try the iOS beta or add the web app to your Home Screen from Safari’s Share menu. On Android, install the signed APK from <a href="https://github.com/JacobStephens2/quadrille/releases/latest">GitHub Releases</a>.</p>
           </details>
           <details>
             <summary>Can I adjust my plan during a workout?</summary>
@@ -162,6 +183,7 @@
       <a class="brand" href="#top"><img src="/branding/icon.svg" alt="" width="32" height="32">Quadrille</a>
       <div class="links">
         <a href="/">Web app</a>
+        <a href="#testflight">iOS beta</a>
         <a href="https://github.com/JacobStephens2/quadrille/releases/latest">Android</a>
         <a href="/api/workouts/v1/guide">Agent guide</a>
         <a href="https://github.com/JacobStephens2/quadrille">GitHub</a>

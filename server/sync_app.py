@@ -28,6 +28,7 @@ from push import router as push_router
 from push_endpoint import deliver_stored_subscription, require_accepted_push_endpoint
 from shared_logs import router as shared_logs_router
 from sync_user import router as sync_user_router
+from testflight import router as testflight_router
 
 DB_URL = os.environ["QUADRILLE_SYNC_DB"]
 TOKEN = os.environ["QUADRILLE_SYNC_TOKEN"]
@@ -84,6 +85,7 @@ app.include_router(workouts_router)
 app.include_router(sync_user_router)
 app.include_router(push_router)
 app.include_router(shared_logs_router)
+app.include_router(testflight_router)
 
 
 @app.get("/v1/version")
