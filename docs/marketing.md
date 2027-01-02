@@ -17,8 +17,8 @@ Try changing the second set, logging it, changing or skipping the rest
 interval, and completing the third set. Resetting or reloading should
 bring back the original example. Check both a narrow and a wide screen.
 
-The Flutter release build copies the page into `build/web/about/`. The
-normal Deploy workflow publishes it with the app on pushes to `master`.
+`tool/deploy_web.sh` copies the page and all its assets into `build/web/about/`
+after Flutter builds the app. The Deploy workflow runs it on pushes to `master`.
 Keep GitHub’s repository homepage pointed at the product page. The Android
 links follow the latest GitHub release, so mark APK releases as latest
 and keep skill releases separate.

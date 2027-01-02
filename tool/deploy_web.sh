@@ -2,7 +2,7 @@
 # Builds the Flutter web release and serves it at https://quadrille.app.
 #
 # The Apache vhost (quadrille.app-le-ssl.conf) points its DocumentRoot directly
-# at build/web, so "deploy" is simply a release build — no copy step. The vhost
+# at build/web, so the release build is served in place. The vhost
 # sets COOP/COEP so Drift's web backend gets durable OPFS storage.
 set -euo pipefail
 
@@ -17,5 +17,9 @@ fi
 dart run build_runner build --delete-conflicting-outputs
 
 flutter build web --release
+
+# Incremental Flutter builds can emit about/index.html without its static assets.
+mkdir -p build/web/about
+cp -R web/about/. build/web/about/
 
 echo "Built build/web — live at https://quadrille.app"
