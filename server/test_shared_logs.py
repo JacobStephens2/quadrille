@@ -40,11 +40,7 @@ def log(*workouts):
     return {"version": 1, "workouts": list(workouts)}
 
 
-class SharedLogTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        postgres.SubscriptionOwnerTest.setUpClass.__func__(cls)
-
+class SharedLogTest(postgres.PostgresTest):
     def setUp(self):
         with db.db_cursor(commit=True) as cur:
             cur.execute("TRUNCATE users, rate_limit_events CASCADE")
