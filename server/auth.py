@@ -147,7 +147,8 @@ async def current_user_mutating(request: Request) -> dict:
     user = await current_user(request)
     if user["auth_via"] == "cookie":
         origin = request.headers.get("origin") or request.headers.get("referer") or ""
-        if not origin.startswith(BASE_URL):
+        base = BASE_URL.rstrip("/")
+        if origin != base and not origin.startswith(base + "/"):
             raise HTTPException(status_code=403, detail="Bad origin")
     return user
 
@@ -234,14 +235,21 @@ def logout(response: Response, user: dict = Depends(current_user)) -> dict:
     return {"ok": True}
 
 
+def _revoke_account_access(cur, uid) -> None:
+    cur.execute(
+        "UPDATE auth_sessions SET revoked_at = now() "
+        "WHERE user_id = %s AND revoked_at IS NULL",
+        (uid,),
+    )
+    # Removing delegated credentials also purges saved workout replies by FK.
+    cur.execute("DELETE FROM api_tokens WHERE user_id = %s", (uid,))
+
+
 @router.post("/logout-all")
-def logout_all(response: Response, user: dict = Depends(current_user)) -> dict:
+def logout_all(response: Response, user: dict = Depends(current_user_mutating)) -> dict:
     with db_cursor(commit=True) as cur:
-        cur.execute(
-            "UPDATE auth_sessions SET revoked_at = now() "
-            "WHERE user_id = %s AND revoked_at IS NULL",
-            (user["user_id"],),
-        )
+        cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user["user_id"],))
+        _revoke_account_access(cur, user["user_id"])
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -360,10 +368,5 @@ def reset_password(body: ResetBody) -> dict:
         cur.execute(
             "UPDATE auth_tokens SET consumed_at = now() WHERE id = %s", (row["id"],)
         )
-        # Reset revokes every session.
-        cur.execute(
-            "UPDATE auth_sessions SET revoked_at = now() "
-            "WHERE user_id = %s AND revoked_at IS NULL",
-            (row["user_id"],),
-        )
+        _revoke_account_access(cur, row["user_id"])
     return {"ok": True}

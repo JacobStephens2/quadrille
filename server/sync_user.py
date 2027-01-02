@@ -17,6 +17,7 @@ router = APIRouter(tags=["sync"])
 
 class SyncBody(BaseModel):
     payload: dict
+    basedOn: int | None = None
 
 
 def _row_timestamp(row: dict) -> int:
@@ -82,12 +83,18 @@ def require_expected_account(user: dict, expected_account: str | None) -> None:
 
 @router.get("/sync")
 def get_sync(
+    since: int | None = None,
     user: dict = Depends(current_user),
     expected_account: str | None = Header(None, alias="X-Quadrille-Expected-Account"),
 ) -> dict:
     require_verified(user)
     require_expected_account(user, expected_account)
     with db_cursor(dict_rows=True) as cur:
+        if since is not None:
+            cur.execute("SELECT revision FROM user_sync_state WHERE user_id=%s", (user["user_id"],))
+            known = cur.fetchone()
+            if since == (known["revision"] if known else 0):
+                return {"unchanged": True, "revision": since, "exists": known is not None}
         cur.execute(
             "SELECT payload, revision, updated_at FROM user_sync_state WHERE user_id = %s",
             (user["user_id"],),
@@ -112,11 +119,15 @@ def put_sync(
     require_verified(user)
     require_expected_account(user, expected_account)
     with db_cursor(commit=True, dict_rows=True) as cur:
+        if body.basedOn is not None:
+            cur.execute("SELECT id FROM users WHERE id=%s FOR UPDATE", (user["user_id"],))
         cur.execute(
             "SELECT payload, revision FROM user_sync_state WHERE user_id = %s FOR UPDATE",
             (user["user_id"],),
         )
         row = cur.fetchone()
+        if body.basedOn is not None and body.basedOn != (row["revision"] if row else 0):
+            raise HTTPException(409, detail="Cloud revision changed")
         existing = row["payload"] if row else None
         merged = merge_payloads(existing, body.payload)
         if row is None:

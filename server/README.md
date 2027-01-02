@@ -1,12 +1,37 @@
-# Quadrille account + sync service
+# Quadrille account, sync and workout service
 
-A FastAPI service backing **accounts + per-user cloud sync**, mounted behind
+A FastAPI service backing **accounts, per-user sync and the workout API**, mounted behind
 Apache at `https://quadrille.app/api/` (same-origin as the web app — no CORS).
 
 Modules: `db.py` (pool + schema), `security.py` (Argon2id + opaque tokens),
 `mailer.py` (SMTP, provider-agnostic), `auth.py` (auth router), `sync_user.py`
 (per-user sync + account), `shared_logs.py` (opt-in log sharing), `sync_app.py` (entrypoint; also keeps the legacy
 `/v1/*` shared-token sync + push during transition).
+
+## Workout API rollout
+
+Deploy the **server first**, including `AGENT_GUIDE.md` alongside the Python
+modules. Use Python 3.11+ with FastAPI, Pydantic 2 with email support,
+uvicorn, psycopg2, argon2-cffi, requests and pywebpush. On startup
+`db.init_db()` adds `api_tokens` and `workout_requests` to the existing
+Postgres schema. No rewriting of existing workout snapshots is required.
+Before releasing the app, check both public documentation routes through
+the deployed Apache prefix.
+
+- `GET /api/workouts/v1/guide` serves the [agent guide](AGENT_GUIDE.md).
+- `GET /api/workouts/v1/openapi.json` describes only the workout operations.
+- `/api/workouts/v1/*` workout operations require an API token as a Bearer
+  credential. Writes use `X-Quadrille-Revision` and a UUID `Idempotency-Key`.
+  The server checks access, compares revisions and saves the result in the
+  same transaction as the edit. An identical retry with a live token gets
+  the saved reply, even if the account revision has since advanced.
+- The owner's app uses `GET` and `POST /api/account/api-tokens` and
+  `DELETE /api/account/api-tokens/{id}` with a verified account session
+  and the required `X-Quadrille-Expected-Account` header. Only creation
+  returns the secret. Ordinary sign-out preserves delegated access.
+  Signing out everywhere or resetting the password revokes all tokens.
+
+All paths below omit the external `/api` prefix.
 
 ## Auth model
 
@@ -76,7 +101,12 @@ Deploy this server guard **before** releasing updated clients. A client cannot
 retract a request already submitted, and a web cookie may change while a
 request body is being prepared. The server guard ensures that a captured
 account's payload cannot be applied to a different authenticated account.
-No database migration is required.
+
+Updated apps use `GET /sync?since=<revision>` to skip the full snapshot
+when unchanged and send `basedOn` with `PUT /sync`. A stale upload gets
+HTTP 409. The device then pulls, reconciles and retries unrelated edits.
+Older apps can still sync without a revision. They retain timestamp-based
+merging, so update all devices before relying on conflict detection.
 
 Account sync captures one verified account, matching Local profile, credential,
 database, and generation before waiting. Commands run in invocation order
@@ -86,14 +116,19 @@ A replacement generation can proceed independently of an old stalled request.
 Already-started local transactions may finish on their original database;
 obsolete responses cannot authorize a following merge, upload, or status write.
 
-In Settings, sign in and verify your email to enable Account sync. **Upload**
-pushes this Local profile's workout rows; **Download** merges newer cloud rows
-and tombstones, preserving unsynced local edits. Manual actions ignore
-Auto-sync. Launch pull and workout-finish push respect Auto-sync; verified
-sign-in reconciles even when it is off, including upload to an empty cloud.
-Automatic actions are best effort. Superseded manual actions show no success,
-empty-cloud, or stale error message. Full backup/restore remains a separate
-local operation that includes device settings.
+The updated app creates a per-profile Drift checkpoint in schema v10.
+After the first shared snapshot, the device compares each local and incoming
+row against that snapshot. The owner can choose either version of a
+conflicting row in Settings while other edits keep syncing. Initial merges
+without a shared snapshot still rely on row timestamps.
+
+Auto-sync defaults on for newly created account profiles. Existing choices
+are preserved. The foreground app uploads two seconds after the latest edit,
+checks the revision every 15 seconds, and tries to upload immediately on
+Finish or a text-only log. Pending edits survive an offline restart.
+Manual sync and verified sign-in reconciliation work even with Auto-sync off.
+Restoring a backup pauses sync across restarts and sign-ins until the owner
+chooses **Merge with account** in Settings.
 
 ## Log sharing
 
@@ -131,14 +166,18 @@ With the server dependencies and `httpx` installed in a test environment:
 python -m unittest discover -s server -p 'test_*.py' -v
 ```
 
-The harness suppresses the import-time connection pool, supplies authenticated
-test users, and substitutes a cursor. It needs no live database or credentials.
+The tests suppress production connections. The workout API, push
+ownership and log sharing tests use disposable socket-only PostgreSQL clusters. Install
+`initdb` and `pg_ctl` on `PATH` or under `/usr/lib/postgresql/*/bin` to
+run them. They skip when the binaries are missing.
 
-The Web Push subscription ownership rule lives in the `PUT /push/subscription`
-upsert, and removal of one browser lives in `DELETE /push/subscription`, so
-`test_push_subscription_owner.py` runs those routes against a
-throwaway Postgres cluster instead of a substituted cursor, and so does
-`test_shared_logs.py`. Each starts one in a
-temporary directory, listening on a socket only, from `initdb` and `pg_ctl` on
-`PATH` or under `/usr/lib/postgresql/*/bin` (Debian and Ubuntu), and skips
-when neither is installed.
+To check a real server snapshot against the Flutter database, run from
+the repository root after Flutter code generation, with PostgreSQL available.
+
+```sh
+export QUADRILLE_TEST_FIXTURE="$(mktemp)"
+python -m unittest discover -s server -p 'test_workouts.py' &&
+  flutter test test/features/sync/agent_sync_test.dart
+rm -f "$QUADRILLE_TEST_FIXTURE"
+unset QUADRILLE_TEST_FIXTURE
+```

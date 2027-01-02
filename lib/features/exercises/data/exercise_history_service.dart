@@ -37,9 +37,9 @@ class ExerciseHistoryService {
     SetEntry? bestSet;
     for (final session in sessions) {
       for (final set in session.sets) {
-        if (set.weight != null &&
-            (heaviest == null || set.weight! > heaviest)) {
-          heaviest = set.weight;
+        final pounds = weightInPounds(set);
+        if (pounds != null && (heaviest == null || pounds > heaviest)) {
+          heaviest = pounds;
         }
         final e1rm = estimatedOneRepMax(set);
         if (e1rm != null && (bestE1rm == null || e1rm > bestE1rm)) {

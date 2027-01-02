@@ -20,7 +20,7 @@ ENV = {
 }
 
 with patch.dict(os.environ, ENV):
-    with patch("psycopg2.pool.SimpleConnectionPool"):
+    with patch("psycopg2.pool.ThreadedConnectionPool"):
         auth = importlib.import_module("auth")
         push = importlib.import_module("push")
 

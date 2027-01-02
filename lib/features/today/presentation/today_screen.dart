@@ -11,6 +11,7 @@ import '../../session/presentation/start_workout.dart';
 import '../../session/session_providers.dart';
 import '../../session/session_starting.dart';
 import '../../sharing/presentation/log_sharing_ask_card.dart';
+import '../../sync/sync_indicator.dart';
 import '../../templates/template_providers.dart';
 
 /// The launch screen — "today's sheet". Resume an active workout, or start one
@@ -23,7 +24,10 @@ class TodayScreen extends ConsumerWidget {
     final active = ref.watch(activeSessionProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Quadrille')),
+      appBar: AppBar(
+        title: const Text('Quadrille'),
+        actions: const [SyncIndicator()],
+      ),
       body: GridPaperBackground(
         child: active.when(
           loading: () => const Center(child: CircularProgressIndicator()),

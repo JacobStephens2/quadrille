@@ -30,7 +30,46 @@ replacement or output submission may finish in its captured destination.
 Reconciling workout rows between one verified account and its matching Local
 profile. One action retains its owner throughout and becomes obsolete when
 its ownership generation changes. Device settings, credentials, and Rest
-timers are excluded from the payload.
+timers are excluded from the payload. With Auto-sync enabled, Foreground
+sync handles edits and completion triggers an immediate upload attempt.
+
+## Account owner
+
+The person who controls a Quadrille account and decides which agents may
+act on their behalf.
+
+## API token
+
+A named, expiring credential a verified **Account owner** gives an agent
+to work with their synced **Workout rows**. The owner can revoke each
+token independently of their own sign-in.
+
+## API token access
+
+The permission an **Account owner** gives one **API token**. **Read only**
+allows inspection, **Edit workouts** adds creation and changes, and
+**Edit plus delete** also allows archiving, removal and discarding workouts.
+
+## Foreground sync
+
+**Account sync** while the app is open, so a workout can reach the account
+as it is logged and the device can receive changes made by an agent.
+
+## Cloud revision
+
+One version of a verified account's synced **Workout rows**. Changes saved
+only on a device are outside that revision until **Account sync** uploads them.
+
+## Workout conflict
+
+Two different changes to the same workout record since the device and
+account last agreed on it. Both versions remain available for the
+**Account owner** to choose between.
+
+## Merge with account
+
+The **Account owner**'s decision to reconcile the **Workout rows** restored
+from a backup with those already in the account and resume **Account sync**.
 
 ## Log sharing
 
@@ -56,9 +95,12 @@ with the Local profile.
 ## Workout row merge
 
 The transaction that reconciles a workout payload into one captured Local
-profile by table, row ID, and effective timestamp (the later of `updatedAt`
-and `deletedAt`). It preserves absent or newer local rows and represents
-deletes with tombstones. Account sync and guest adoption both use it.
+profile by table and row ID. Account sync compares the device and cloud
+versions with their last shared snapshot. Both versions of an independently
+changed row survive until the owner resolves the Workout conflict. Without
+a shared snapshot, initial sync and guest adoption use the later of
+`updatedAt` and `deletedAt`. A restored backup requires an explicit merge.
+Tombstones carry deletions across devices.
 
 ## Session grid
 

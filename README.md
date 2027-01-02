@@ -31,6 +31,37 @@ All on the device, with no signal needed:
 - **Log sharing.** Optional and off by default: share your workout log to help measure and
   improve these suggestions, see exactly what is sent, and stop and delete it at any time.
 
+## Connect an agent
+
+Install the [Quadrille skill](skills/quadrille/SKILL.md) with the
+[Skills CLI](https://skills.sh/docs/cli) and select your agent.
+
+```sh
+npx skills add JacobStephens2/quadrille --skill quadrille
+```
+
+For manual installation, [download the skill ZIP](https://github.com/JacobStephens2/quadrille/releases/download/quadrille-skill-1.0.0/quadrille.zip)
+and extract the `quadrille` folder into your agent's skills directory.
+The included helper uses Python 3 with no extra packages.
+
+1. Open [Quadrille](https://quadrille.app) with a verified account and go to
+   **Settings → API tokens**. Create a named token for your agent. Start
+   with **Read only** for questions. Revoke access from the same screen.
+2. Save the one-time secret in your agent's secret store as
+   `QUADRILLE_API_TOKEN`. Keep the token out of prompts and project files.
+3. Try “Use Quadrille to show my last workout and tell me which set is next.”
+   To let the agent log sets, issue a token with **Edit workouts** access.
+
+Agents that use HTTP directly can read the [agent guide](server/AGENT_GUIDE.md)
+and [OpenAPI schema](https://quadrille.app/api/workouts/v1/openapi.json).
+
+Agents see synced workouts, including notes. Turn on **Auto-sync** to upload
+while logging and on completion, and receive agent edits while the app is
+open. Offline changes stay on the device until sync succeeds. Review any
+conflicts in Settings. After restoring a backup, choose **Merge with account**
+to resume sync. See the [coverage checklist](docs/api-coverage.md) and
+[server rollout instructions](server/README.md#workout-api-rollout).
+
 ## Architecture at a glance
 
 - **Local-first, offline-always.** Drift (SQLite) is the source of truth across all
@@ -128,4 +159,6 @@ python3 test/release_guard_test.py
 
 ## License
 
-Source-available, all rights reserved — published for reference only. See [`LICENSE`](LICENSE).
+The [skill permission](skills/quadrille/LICENSE) covers installation and use
+with your agents. The rest of the repository is source-available for
+reference only under the [repository license](LICENSE).

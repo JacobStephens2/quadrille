@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/domain/enums.dart';
 import '../../../shared/presentation/presentation_opening.dart';
 import '../../coach/coach_providers.dart';
 import '../../coach/exercise_adjusting.dart';
 import '../../coach/presentation/busy_exercise_offer.dart';
 import '../../coach/presentation/fit_whats_left.dart';
 import '../../coach/workout_refitting.dart';
+import '../../sync/sync_indicator.dart';
 import '../../timer/presentation/rest_timer_banner.dart';
 import '../../timer/timer_providers.dart';
 import '../domain/session_grid.dart';
@@ -43,6 +45,10 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider(sessionId)).loadedValue;
+    // A foreground pull can finish or discard the workout on this screen.
+    final ended =
+        session != null &&
+        (session.deletedAt != null || session.status != SessionStatus.active);
     final grid = ref.watch(sessionGridProvider(sessionId));
     final next = ref.watch(sessionRecommendationProvider(sessionId));
     final skipped = ref.watch(sessionSkippedCountProvider(sessionId));
@@ -61,7 +67,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
         ref.watch(coachEntriesProvider(row.exercise.displayName));
       }
     }
-    final suggestion = next == null
+    final suggestion = next == null || ended
         ? null
         : ref
               .watch(
@@ -76,6 +82,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
     final fitted = identical(_fitted?.refitting, refitting) ? _fitted : null;
     final canFit =
         session != null &&
+        !ended &&
         (grid.value ?? const []).any((row) => row.hasPendingSets);
     final notes = session?.generalNotes;
     final ending = ref.watch(sessionEndingProvider(sessionId));
@@ -89,6 +96,8 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             'Could not end this workout: ${outcome!.error}. Please try again.',
           SessionEndingStatus.unavailable =>
             'This workout is no longer active. Return to Today to open a current workout.',
+          null when ended && !pending =>
+            'This workout ended. Return to Today to open a current workout.',
           _ => null,
         };
         final finish = grid.maybeWhen(
@@ -120,6 +129,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
             ),
             title: Text(session?.name ?? 'Workout'),
             actions: [
+              const SyncIndicator(),
               SessionNotesAction(sessionId: sessionId),
               PopupMenuButton<String>(
                 enabled: !pending,
@@ -198,7 +208,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                         ),
                       ),
                     ),
-                  if (session != null)
+                  if (session != null && !ended)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                       child: SessionElapsed(startedAt: session.startedAt),
@@ -214,6 +224,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                   for (final row in rows)
                     SessionExerciseCard(
                       row: row,
+                      readOnly: ended,
                       nextSetId: next?.set.id,
                       onTapSet: (set) => showSetEntrySheet(
                         context,
@@ -231,7 +242,9 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
                           : null,
                       onBusyChanged: (busy) => _setBusy(row.exercise.id, busy),
                       busyOffer:
-                          _busy.contains(row.exercise.id) && row.canAdjust
+                          !ended &&
+                              _busy.contains(row.exercise.id) &&
+                              row.canAdjust
                           ? BusyExerciseOffer(
                               onSwap: () => _swap(adjusting, row),
                               onLater:
@@ -258,7 +271,7 @@ class _ActiveSessionScreenState extends ConsumerState<ActiveSessionScreen> {
               // Above the list, so it is seen at any exercise.
               return Column(
                 children: [
-                  if (!pending)
+                  if (!pending && !ended)
                     FitStrip(
                       sessionId: sessionId,
                       onFit: () => _fit(refitting),

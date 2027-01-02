@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../../../core/database/database.dart';
 import '../../../core/database/workout_rows.dart';
+import '../../sync/sync_journal.dart';
 
 /// Exports and restores full backups and clears adopted guest profiles.
 class BackupService {
@@ -86,14 +87,22 @@ class BackupService {
         throw const BackupRestoreSuperseded();
       }
       await _workoutRows.replace(tables);
+      await SyncJournal(_db).pauseForRestore();
       if (!tables.containsKey(_settingsKey)) return;
 
+      final settings = await _db.select(_db.appSettingsTable).getSingle();
       await _db.delete(_db.appSettingsTable).go();
       await _db.batch((batch) {
         for (final row in tables.rows(_settingsKey)) {
           batch.insert(
             _db.appSettingsTable,
-            AppSettingsTableData.fromJson({'voiceCuesEnabled': true, ...row}),
+            AppSettingsTableData.fromJson({
+              'voiceCuesEnabled': true,
+              ...row,
+              'autoSync': settings.autoSync,
+              'lastSyncAt': null,
+              'lastSyncedRevision': 0,
+            }),
             mode: InsertMode.insertOrReplace,
           );
         }
@@ -118,6 +127,7 @@ class BackupService {
     _db.retireTimerGeneration();
     await _db.transaction(() async {
       await _workoutRows.clear();
+      await _db.delete(_db.syncCheckpoints).go();
       await _db.delete(_db.activeTimers).go();
     });
   }

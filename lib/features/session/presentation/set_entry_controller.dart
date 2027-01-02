@@ -390,6 +390,14 @@ class SetEntryController extends Notifier<SetEntryState> {
         _retire();
         return;
       }
+      if (result == SetLoggingResult.unavailable) {
+        state = state.copyWith(
+          submission: EntrySubmission.superseded,
+          saveError:
+              'This set is no longer available. Close it and check Today.',
+        );
+        return;
+      }
       state = state.copyWith(submission: EntrySubmission.success);
     } catch (_) {
       if (!ref.mounted) return;

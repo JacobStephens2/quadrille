@@ -5,6 +5,7 @@ import '../../core/providers.dart';
 import '../auth/auth_controller.dart';
 import '../auth/data/auth_api.dart';
 import '../sync/sync_coordinator.dart';
+import '../sync/sync_journal.dart';
 import 'data/shared_log_reader.dart';
 import 'domain/shared_log.dart';
 import 'log_sharing_consent.dart';
@@ -200,6 +201,8 @@ class LogSharingCoordinator {
       // Signing in merges the account's rows after the launch pull.
       await sync.settled();
       _check(owner, latest);
+      // A restored backup stays on this device until its owner merges it.
+      if ((await SyncJournal(owner.database).read()).paused) return;
       final rows = await readSharedLogRows(owner.database);
       if (!rows.covers(status.workouts)) return;
       final log = buildSharedLog(rows);

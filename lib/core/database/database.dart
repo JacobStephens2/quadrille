@@ -22,13 +22,18 @@ part 'database.g.dart';
     AppSettingsTable,
     ActiveTimers,
     EquipmentBusyReports,
+    SyncCheckpoints,
   ],
 )
 class QuadrilleDatabase extends _$QuadrilleDatabase {
-  QuadrilleDatabase(String profileName) : super(openConnection(profileName));
+  QuadrilleDatabase(String profileName)
+      : defaultAutoSync = profileName.startsWith('quadrille_user_'),
+        super(openConnection(profileName));
+
+  final bool defaultAutoSync;
 
   /// In-memory / custom executor constructor for tests.
-  QuadrilleDatabase.forTesting(super.executor);
+  QuadrilleDatabase.forTesting(super.executor, {this.defaultAutoSync = false});
 
   /// Identity of Rest timer writes. A Local profile wipe replaces it so a
   /// start that has not been saved cannot insert afterwards.
@@ -67,7 +72,7 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
   }
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -122,6 +127,9 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
               );
             });
           }
+          if (from < 10) {
+            await m.createTable(syncCheckpoints);
+          }
         },
         beforeOpen: (details) async {
           // Foreign keys are off by default in SQLite; enable per-connection.
@@ -129,7 +137,10 @@ class QuadrilleDatabase extends _$QuadrilleDatabase {
           if (details.wasCreated) {
             // Seed the singleton settings row on first launch.
             await into(appSettingsTable).insert(
-              AppSettingsTableCompanion.insert(units: const Value(WeightUnit.lb)),
+              AppSettingsTableCompanion.insert(
+                units: const Value(WeightUnit.lb),
+                autoSync: Value(defaultAutoSync),
+              ),
             );
           }
         },

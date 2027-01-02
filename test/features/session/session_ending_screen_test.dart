@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/features/session/presentation/active_session_screen.dart';
+import 'package:quadrille/features/session/presentation/session_exercise_card.dart';
 import 'package:quadrille/features/session/session_ending.dart';
 
 import 'session_ending_fixture.dart';
@@ -518,6 +519,18 @@ void main() {
     await confirm(tester, SessionEndingIntent.finish);
     await drain(tester);
     expect(find.text('History destination'), findsOneWidget);
+  });
+
+  testWidgets('a synced completion makes the open grid read-only', (
+    tester,
+  ) async {
+    await showSession(tester);
+    final card = find.byType(SessionExerciseCard);
+    expect(tester.widget<SessionExerciseCard>(card).readOnly, isFalse);
+    await fixture.sessions(fixture.a).completeSession(EndingFixture.sessionId);
+    await drain(tester);
+    expect(tester.widget<SessionExerciseCard>(card).readOnly, isTrue);
+    expect(find.textContaining('This workout ended'), findsOneWidget);
   });
 
   testWidgets('an unavailable workout stays open with an explanation', (

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quadrille/app/theme.dart';
 import 'package:quadrille/core/database/database.dart';
+import 'package:quadrille/core/domain/enums.dart';
 import 'package:quadrille/core/providers.dart';
 import 'package:quadrille/features/auth/auth_controller.dart';
 import 'package:quadrille/features/session/presentation/active_session_screen.dart';
@@ -250,6 +251,33 @@ void main() {
       await close(tester);
     });
   }
+
+  testWidgets('a workout ended by sync offers no refit', (tester) async {
+    await show(tester);
+    expect(find.text(prompt), findsOneWidget);
+    await tester.runAsync(
+      () => f.db
+          .update(f.db.workoutSessions)
+          .write(
+            WorkoutSessionsCompanion(
+              status: const Value(SessionStatus.completed),
+              completedAt: Value(now),
+            ),
+          ),
+    );
+    await drain(tester);
+    expect(find.text(prompt), findsNothing);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    final item = tester.widget<PopupMenuItem<String>>(
+      find.ancestor(
+        of: find.text("Fit what's left"),
+        matching: find.byType(PopupMenuItem<String>),
+      ),
+    );
+    expect(item.enabled, isFalse);
+    await close(tester);
+  });
 }
 
 Future<void> openFromPrompt(WidgetTester tester) async {

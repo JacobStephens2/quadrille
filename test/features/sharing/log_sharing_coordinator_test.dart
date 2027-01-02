@@ -12,6 +12,7 @@ import 'package:quadrille/features/settings/data/settings_repository.dart';
 import 'package:quadrille/features/sharing/log_sharing_coordinator.dart';
 import 'package:quadrille/features/sync/sync_coordinator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:quadrille/features/sync/sync_journal.dart';
 
 import 'sharing_fixture.dart';
 
@@ -105,6 +106,13 @@ void main() {
       expect(f.methods, ['GET', 'PUT']);
       expect(body(f.puts.single)['consent'], isNull);
       expect(known()!.workouts, 2);
+    });
+
+    test('a restored backup is not sent before it is merged', () async {
+      f.shared['a'] = 1;
+      await SyncJournal(f.a).pauseForRestore();
+      await sharing.refreshOnLaunch();
+      expect(f.methods, ['GET']);
     });
 
     test('checks again before each send', () async {

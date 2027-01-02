@@ -87,10 +87,12 @@ class AuthController extends AsyncNotifier<AuthState> {
   TokenStore get _tokens => ref.read(tokenStoreProvider);
   AuthSyncContext? _syncContext;
   Object _transition = Object();
+  bool _retryRestore = false;
   Future<void> _adoptionTail = Future.value();
 
   Object _begin({bool notify = true}) {
     _syncContext = null;
+    _retryRestore = false;
     _transition = Object();
     if (notify) ref.notifyListeners();
     return _transition;
@@ -147,13 +149,27 @@ class AuthController extends AsyncNotifier<AuthState> {
       final session = await _restoreSession(transition);
       if (session != null) return _publishSession(transition, session);
     } catch (_) {
-      // Offline / server down — fall back to local-only; retry on next action.
+      if (_isCurrent(transition)) _retryRestore = true;
     }
     if (!ref.mounted) return AuthState.localOnly;
     if (!identical(transition, _transition)) {
       return state.value ?? AuthState.localOnly;
     }
     return AuthState.localOnly;
+  }
+
+  Future<void> retryOfflineRestore() async {
+    if (!_retryRestore || !ref.mounted) return;
+    final transition = _transition;
+    _retryRestore = false;
+    try {
+      final session = await _restoreSession(transition);
+      if (_isCurrent(transition)) {
+        state = AsyncData(_publishSession(transition, session));
+      }
+    } catch (_) {
+      if (_isCurrent(transition)) _retryRestore = true;
+    }
   }
 
   Future<AuthSession?> _restoreSession(Object transition) async {
@@ -214,7 +230,10 @@ class AuthController extends AsyncNotifier<AuthState> {
         ? ref.read(backupServiceProvider)
         : null;
     if (guestBackup != null) {
-      final guestRows = WorkoutRows(ref.read(databaseProvider));
+      final guest = ref.read(databaseProvider);
+      final guestRows = WorkoutRows(guest);
+      final point = await guest.select(guest.syncCheckpoints).getSingleOrNull();
+      _check(transition);
       final carry = await guestRows.exportSyncPayload();
       _check(transition);
       final destination = ref.listen(
@@ -222,7 +241,10 @@ class AuthController extends AsyncNotifier<AuthState> {
         (_, _) {},
       );
       try {
-        await destination.read().merge(carry);
+        await destination.read().merge(
+          carry,
+          pauseSync: point?.paused ?? false,
+        );
         _check(transition);
       } finally {
         destination.close();

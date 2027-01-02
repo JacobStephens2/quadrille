@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 
 ENV = {
     "QUADRILLE_SYNC_DB": "unused-in-route-tests",
@@ -26,7 +26,7 @@ ENV = {
 
 # db creates a pool on import. Prevent that; the tests supply their own.
 with patch.dict(os.environ, ENV):
-    with patch("psycopg2.pool.SimpleConnectionPool"):
+    with patch("psycopg2.pool.ThreadedConnectionPool"):
         auth = importlib.import_module("auth")
         db = importlib.import_module("db")
         push = importlib.import_module("push")
@@ -46,7 +46,7 @@ def _postgres_bindir():
     return None if initdb is None else os.path.dirname(initdb)
 
 
-class SubscriptionOwnerTest(unittest.TestCase):
+class PostgresTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         bindir = _postgres_bindir()
@@ -73,17 +73,23 @@ class SubscriptionOwnerTest(unittest.TestCase):
             [pg_ctl, "-D", data, "-m", "immediate", "-w", "stop"],
             check=True, capture_output=True,
         )
-        pool = SimpleConnectionPool(1, 2, host=root, dbname="postgres", user="postgres")
+        pool = ThreadedConnectionPool(1, 2, host=root, dbname="postgres", user="postgres")
         cls.addClassCleanup(pool.closeall)
         pool_patch = patch.object(db, "_pool", pool)
         pool_patch.start()
         cls.addClassCleanup(pool_patch.stop)
+        db.init_db()
+
+
+class SubscriptionOwnerTest(PostgresTest):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
         # push reads these once, when first imported, possibly by another module.
         for name in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_PEM"):
             constant = patch.object(push, name, ENV[name])
             constant.start()
             cls.addClassCleanup(constant.stop)
-        db.init_db()
 
     def setUp(self):
         with db.db_cursor(commit=True) as cur:

@@ -1,10 +1,8 @@
-"""Quadrille cloud-sync service.
+"""Quadrille accounts, sync, workout API and push notifications.
 
-A deliberately small, single-account sync backend: it stores one JSON blob (the
-same versioned payload the in-app backup produces) per account, with a
-monotonic revision and last-write-wins semantics. Auth is a single bearer token
-shared across the user's devices. Mounted behind Apache at quadrille.app/api/
-(same-origin as the web app, so no CORS needed).
+Mounted behind Apache at quadrille.app/api/. Account sync and workout
+operations share one revisioned snapshot per user. QUADRILLE_SYNC_TOKEN
+only authorizes legacy single-account routes.
 
 Env (see server/.env, loaded by the systemd unit):
   QUADRILLE_SYNC_DB     postgresql://user:pw@host/db
@@ -17,12 +15,14 @@ import time
 
 import psycopg2
 import psycopg2.extras
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from pywebpush import WebPushException
 
 from auth import router as auth_router
+from api_tokens import router as api_tokens_router
+from workouts import router as workouts_router
 from db import init_db as init_account_db
 from push import router as push_router
 from push_endpoint import deliver_stored_subscription, require_accepted_push_endpoint
@@ -41,7 +41,7 @@ VAPID_SUB = os.environ.get("VAPID_SUB", "mailto:admin@quadrille.app")
 # account -> pending asyncio task that fires the rest-complete push.
 _scheduled: "dict[str, asyncio.Task]" = {}
 
-_pool = SimpleConnectionPool(1, 4, dsn=DB_URL)
+_pool = ThreadedConnectionPool(1, 4, dsn=DB_URL)
 
 app = FastAPI(title="Quadrille Sync", docs_url=None, redoc_url=None)
 
@@ -79,6 +79,8 @@ _init_db()
 init_account_db()  # users / sessions / per-user sync tables
 
 app.include_router(auth_router)
+app.include_router(api_tokens_router)
+app.include_router(workouts_router)
 app.include_router(sync_user_router)
 app.include_router(push_router)
 app.include_router(shared_logs_router)

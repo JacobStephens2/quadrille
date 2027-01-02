@@ -239,3 +239,17 @@ class AppSettingsTable extends Table {
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
+
+/// Private to one local database. Never sent in sync payloads or backups.
+class SyncCheckpoints extends Table {
+  IntColumn get id => integer().withDefault(const Constant(1))();
+  IntColumn get revision => integer().withDefault(const Constant(0))();
+  TextColumn get snapshot => text().nullable()();
+  TextColumn get conflicts => text().withDefault(const Constant('[]'))();
+  BoolColumn get paused => boolean().withDefault(const Constant(false))();
+  IntColumn get generation => integer().withDefault(const Constant(0))();
+  BoolColumn get pending => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
